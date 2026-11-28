@@ -147,3 +147,5 @@ uv run ty check src tests
 ### 独立故障暂停与恢复
 
 使用 `FILAMENT_FORCE_PAUSE`、`FILAMENT_FORCE_RESUME` 管理模块所有的故障暂停；自定义 `FILAMENT_FORCE_PAUSE_ACTION`、`FILAMENT_FORCE_RESUME_ACTION` 弱定义宏覆盖执行动作。未定义时复用原生 PAUSE/RESUME（已有 resume_gcode 保留）。普通暂停不由模块接管。详见 [暂停恢复接口](docs/pause-resume.md)。
+
+算法模块职责见 [算法模块边界](docs/algorithm-boundaries.md)。

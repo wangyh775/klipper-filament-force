@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
 
-from .force_signal import AnomalyKind, BandResult, score_level
+from .detection_policy import AnomalyKind, BandResult, score_level
 
 
 class RecoveryState(str, Enum):

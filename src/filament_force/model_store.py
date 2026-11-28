@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
-from .force_signal import ToolForceBook
+from .detection_policy import ToolForceBook
 
 SCHEMA_VERSION = 1
 MAX_TOOLS = 32

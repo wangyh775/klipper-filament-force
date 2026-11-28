@@ -31,8 +31,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from . import force_signal
-from .force_signal import BandResult, TripKind, is_short_bead, oh_shit_from_jam_peak
+from . import force_signal, force_model, detection_policy
+from .force_signal import is_short_bead, oh_shit_from_jam_peak
+from .detection_policy import BandResult, TripKind
 from .pause import MonitorActions, MonitorTemplate
 from .first_layer import FirstLayerZControl
 from .model_store import ModelStore, snapshot
@@ -388,9 +389,9 @@ class FilamentForce:
         self._model_load_state = "disabled"
         try:
             self.speed_bin_edges: tuple[float, ...] = (
-                force_signal.normalise_speed_bin_edges(
+                force_model.normalise_speed_bin_edges(
                     config.getfloatlist(
-                        "speed_bins", force_signal.DEFAULT_SPEED_BIN_EDGES
+                        "speed_bins", force_model.DEFAULT_SPEED_BIN_EDGES
                     )
                 )
             )
@@ -399,7 +400,7 @@ class FilamentForce:
 
         self.enabled: bool = self.continuous_detection
         self.active_tool: int = -1
-        self.books: dict[int, force_signal.ToolForceBook] = {}
+        self.books: dict[int, detection_policy.ToolForceBook] = {}
         self.suppress: bool = False
         self._armed: bool = False
         self._load_cell: LoadCell | None = None
@@ -549,9 +550,9 @@ class FilamentForce:
             return
         self.gcode.respond_info(msg)
 
-    def _band(self, hist: force_signal.ToolForceHistory) -> BandResult:
+    def _band(self, hist: detection_policy.ToolForceHistory) -> BandResult:
         stats = hist.mean_stdev()
-        return force_signal.score_level(
+        return detection_policy.score_level(
             hist.last_level,
             stats.mean,
             stats.stdev,
@@ -561,12 +562,12 @@ class FilamentForce:
             runout_max_level_g=self.runout_max_level_g,
         )
 
-    def _book_for(self, tool: int) -> force_signal.ToolForceBook:
+    def _book_for(self, tool: int) -> detection_policy.ToolForceBook:
         key = tool if tool >= 0 else -1
         book = self.books.get(key)
         if book is None:
-            book = force_signal.ToolForceBook(
-                n_bins=force_signal.speed_bin_count(self.speed_bin_edges),
+            book = detection_policy.ToolForceBook(
+                n_bins=force_model.speed_bin_count(self.speed_bin_edges),
                 history_n=self.history_n,
                 min_learn_windows=self.min_learn_windows,
             )
@@ -601,7 +602,7 @@ class FilamentForce:
     def _load_model_store(self) -> None:
         result = self.model_store.load(
             self._model_fingerprint(),
-            n_bins=force_signal.speed_bin_count(self.speed_bin_edges),
+            n_bins=force_model.speed_bin_count(self.speed_bin_edges),
             history_n=self.history_n,
             min_learn_windows=self.min_learn_windows,
         )
@@ -1312,7 +1313,7 @@ class FilamentForce:
         self._invalid_windows = 0
         self._last_level_g = raw_g
         self._last_e_speed = completed.e_speed
-        bin_i = force_signal.speed_bin_index(
+        bin_i = force_model.speed_bin_index(
             completed.e_speed, self.speed_bin_edges
         )
         self._last_bin = bin_i
@@ -1345,7 +1346,7 @@ class FilamentForce:
             (tool_key, bin_i) in self._restored_bins
             or (tool_key, -1) in self._restored_bins
         )
-        trip = force_signal.observe_restored(
+        trip = detection_policy.observe_restored(
             book, self._restored_bins, tool_key,
             raw_g, completed.e_speed, self.speed_bin_edges,
             short_bead=short_bead,
@@ -1391,7 +1392,7 @@ class FilamentForce:
             stdev_g = stats.stdev
         streak = book.jam_streak
         learned_i = 1 if hist.learned else 0
-        if trip is force_signal.AnomalyKind.LOW:
+        if trip is detection_policy.AnomalyKind.LOW:
             kind_s = "low"
             run_stats = book.runout.mean_stdev()
             mean_g = run_stats.mean
@@ -1423,7 +1424,7 @@ class FilamentForce:
         if self._recovery.attempts:
             healthy = (not short_bead and not validating and bin_was_learned and hist.learned
                        and high_band is not None
-                       and high_band.kind is force_signal.AnomalyKind.NONE
+                       and high_band.kind is detection_policy.AnomalyKind.NONE
                        and trip is None and not book.jam_suspect
                        and book.runout.anomalous_streak == 0)
             if not short_bead:
@@ -1800,12 +1801,12 @@ class FilamentForce:
             speed = min(self.diagnostic_speed, max(0.5, self._incident_speed))
         pulse = max(self.diagnostic_pulse, speed * 0.5)
         book = self._book_for(self.active_tool)
-        ref = self._force_reference(book, force_signal.speed_bin_index(speed, self.speed_bin_edges))
+        ref = self._force_reference(book, force_model.speed_bin_index(speed, self.speed_bin_edges))
         bounds = ref.diagnostic_bounds(limit) if ref is not None else None
         low, high = (bounds if bounds is not None else
                      (self.diagnostic_low, self.diagnostic_high))
-        diag_bin = force_signal.speed_bin_index(speed, self.speed_bin_edges)
-        incident_bin = force_signal.speed_bin_index(self._incident_speed, self.speed_bin_edges)
+        diag_bin = force_model.speed_bin_index(speed, self.speed_bin_edges)
+        incident_bin = force_model.speed_bin_index(self._incident_speed, self.speed_bin_edges)
         key = self.active_tool if self.active_tool >= 0 else -1
         matched = (
             bounds is not None and self._incident_speed > 0
@@ -1988,7 +1989,7 @@ class FilamentForce:
             return
         tool = self.actions.pending_tool
         key = tool if tool >= 0 else -1
-        bin_i = force_signal.speed_bin_index(self._incident_speed, self.speed_bin_edges)
+        bin_i = force_model.speed_bin_index(self._incident_speed, self.speed_bin_edges)
         if (key, bin_i) in self._restored_bins or (key, -1) in self._restored_bins:
             self._fail_recovery("reference still validating")
             return
@@ -2000,15 +2001,14 @@ class FilamentForce:
         now = self.reactor.monotonic()
         step = 0.0
         if first:
-            if (not ctl.enabled or not self._diag_first_layer
-                or ctl.adjustments >= ctl.max_adjustments
-                or ctl.applied_mm + ctl.step_mm > self.first_layer_z_max_total + 1e-8
-                or (ctl.last_adjusted_at is not None
-                    and now - ctl.last_adjusted_at < ctl.cooldown_s)
-                or any(p.mean_g > ctl.max_force_g for p in self._diag.pulses)):
+            selected = ctl.recovery_step(
+                first_layer_confirmed=self._diag_first_layer, now=now,
+                max_total_mm=self.first_layer_z_max_total,
+                pulse_means_g=[p.mean_g for p in self._diag.pulses])
+            if selected is None:
                 self._fail_recovery("first-layer adjustment gate refused")
                 return
-            step = ctl.step_mm
+            step = selected
         elif recovery.ordinary_attempts >= self.auto_resume_max_attempts:
             self._fail_recovery("automatic resume budget exhausted")
             return
@@ -2151,7 +2151,7 @@ class FilamentForce:
                 return
             self._pause_recovery(reason, self.active_tool, self.actions.extruder_target())
 
-    def _verify_recovery_window(self, book: force_signal.ToolForceBook,
+    def _verify_recovery_window(self, book: detection_policy.ToolForceBook,
                                 bin_i: int, force: float, speed: float,
                                 eventtime: float) -> None:
         generation = self._diag_generation
@@ -2167,12 +2167,12 @@ class FilamentForce:
         band = ref.score(force)
         if book.runout.learned:
             run = book.runout.mean_stdev()
-            low = force_signal.score_level(
+            low = detection_policy.score_level(
                 force, run.mean, run.stdev, high_sigma=self.high_sigma,
                 min_delta_g=self.min_delta_g, drop_ratio=self.drop_ratio,
                 runout_max_level_g=self.runout_max_level_g,
             )
-            if low.kind is force_signal.AnomalyKind.LOW:
+            if low.kind is detection_policy.AnomalyKind.LOW:
                 band = low
         first = self._incident_layer == 1
         needed = self.first_layer_verify_windows if first else self.auto_resume_verify_windows
@@ -2190,12 +2190,12 @@ class FilamentForce:
             self._reset_stability()
             self.gcode.respond_info("filament_force: recovery verified")
             return
-        if band.kind is force_signal.AnomalyKind.NONE or recovery.bad < self.confirm_windows:
+        if band.kind is detection_policy.AnomalyKind.NONE or recovery.bad < self.confirm_windows:
             return
         generation = self._diag_generation
         can_retry = (
-            band.kind is force_signal.AnomalyKind.HIGH
-            and (not first or (bin_i == force_signal.speed_bin_index(self._incident_speed, self.speed_bin_edges)
+            band.kind is detection_policy.AnomalyKind.HIGH
+            and (not first or (bin_i == force_model.speed_bin_index(self._incident_speed, self.speed_bin_edges)
                                and self._incident_speed > 0
                                and abs(speed - self._incident_speed) <= 0.2 * self._incident_speed
                                and recovery.improved(band.z_score, self.first_layer_min_improvement)))
@@ -2214,7 +2214,7 @@ class FilamentForce:
                 lambda _t: self._stop_verification(generation, "force not recovered")
             )
 
-    def _force_reference(self, book: force_signal.ToolForceBook,
+    def _force_reference(self, book: detection_policy.ToolForceBook,
                          bin_i: int) -> ForceReference | None:
         hist = book.bin_hist(bin_i)
         if not hist.learned:
@@ -2733,7 +2733,7 @@ class FilamentForce:
                     for part in bins_raw.split(",")
                     if part.strip()
                 )
-                self.speed_bin_edges = force_signal.normalise_speed_bin_edges(
+                self.speed_bin_edges = force_model.normalise_speed_bin_edges(
                     edges
                 )
             except ValueError as exc:

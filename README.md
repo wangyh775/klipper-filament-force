@@ -350,3 +350,5 @@ after 60 s of healthy observed printing by default; total attempts are separate.
 ### Independent fault pause and resume
 
 Use `FILAMENT_FORCE_PAUSE` and `FILAMENT_FORCE_RESUME` for module-owned faults; override `FILAMENT_FORCE_PAUSE_ACTION` and `FILAMENT_FORCE_RESUME_ACTION` independently as weak user macros. Defaults reuse native PAUSE/RESUME (existing resume_gcode is preserved). Ordinary pauses remain independent. See [pause/resume interface](docs/pause-resume.md).
+
+See [algorithm module boundaries](docs/algorithm-boundaries.md) for the internal separation of model, learning, detection and Z strategy.
