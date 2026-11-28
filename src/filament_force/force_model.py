@@ -1,10 +1,8 @@
-"""
 # filament_force - Pause the print on filament runout or jam
 #
 # Copyright (C) 2026 Charlie Mayall
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-"""
 
 """Pure rolling statistical force model; no detection, motion or Klippy imports."""
 from __future__ import annotations

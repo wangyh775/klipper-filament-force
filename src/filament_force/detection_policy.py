@@ -1,10 +1,8 @@
-"""
 # filament_force - Pause the print on filament runout or jam
 #
 # Copyright (C) 2026 Charlie Mayall
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-"""
 
 """Statistical detection, confirmation and restored-reference validation.
 
