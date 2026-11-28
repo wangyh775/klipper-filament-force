@@ -14,6 +14,7 @@ New code should import from force_model or detection_policy directly.
 from __future__ import annotations
 
 import math
+import statistics
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
