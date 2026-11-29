@@ -174,8 +174,9 @@ independently. See [recovery design](docs/diagnostic-recovery.md).
   Receives the same incident metadata and DIAG_MEAN_G, DIAG_PEAK_G, RESULT.
   Defaults to a message while paused; never resume from this strategy.
 
-Enable `diagnostic_enabled: True` and configure a measured safe
-`diagnostic_force_limit` (grams) below hardware limits. Manually park and run:
+Enable `diagnostic_enabled: True` only after qualifying the entire configured
+`diagnostic_max_extrusion` (mm of filament) for worst-case remaining motion.
+The diagnostic force limit inherits the primary limit unless tightened. Manually park and run:
 
 ```gcode
 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1
@@ -186,19 +187,34 @@ preparation macro issue `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` only after
 a verified safe park and M400. Do not add an unconditional clearance
 acknowledgment. The default macro deliberately cannot authorize motion.
 
-Diagnosis reuses the learned printing speed bin's band, or manually
-configured min/max if no usable band exists. The normal-model path is
-required for automatic recovery. By default the configured E-axis speed is
-3 mm/s (`diagnostic_speed`, range 0.5–6 mm/s). Optional
-`diagnostic_match_speed: True` matches the incident speed up to that configured
-ceiling. The minimum pulse length is configurable; actual pulse length is
-max(configured length, speed × 0.5 s), at most 3 mm; 2–3 pulses.
-At 3 mm/s the default pulse is 1.5 mm (4.5 mm over three pulses). A diagnostic at or above the incident speed may authorize recovery across
-speed bins, provided both learned references are usable and validated.
-A slower diagnostic is accepted only within the same bin and within 20%
-of the incident speed. Qualify this assumption on hardware. A force cap stops further pulses, not an
-already queued move. Low, mixed, missing data or force-cap results stay
-paused. Healthy force is not proof of actual extrusion.
+Diagnosis issues one finite native relative G1 E move, with temporary 100%
+speed/flow overrides and saved/restored G-code state. It inherits the job
+software tare and the existing model, uses an independent distance-window
+calculator and never learns from diagnosis data. The configured E speed is
+3 mm/s by default (0.5–6); matching optionally caps the incident speed.
+No motion is allowed with the default distance of zero. The configured
+distance must be qualified on hardware and large enough for the configured
+confirmation windows. Native PAUSE cannot cancel already queued G1 motion:
+force trips publish an event immediately and block recovery, but the entire
+remaining finite move may execute. Healthy force does not prove actual flow.
+
+Optional modular CFG (move existing keys instead of duplicating them):
+
+```ini
+[filament_force_diagnostic]
+enabled: False
+auto: False
+match_speed: True
+speed: 3.0
+extrusion_distance: 0
+healthy_windows: 3
+timeout: 60.0
+```
+
+See [configuration reference](docs/CONFIGURATION.md) for signal, strategy,
+model, recovery and diagnostic-only overrides. Unknown/untrusted models,
+insufficient or invalid evidence, low force and force trips cannot authorize
+automatic recovery.
 
 Automatic recovery is separately opt-in (`auto_resume_enabled: True`),
 requires a tested explicit `resume_gcode` or custom `FILAMENT_FORCE_RESUME_ACTION` calling the underlying resume path, a known layer, a validated matching reference, and the same tool

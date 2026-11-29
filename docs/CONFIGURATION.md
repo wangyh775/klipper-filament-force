@@ -56,20 +56,79 @@ For the v0.2 framework integrated via PR #6/#7. Values below are source defaults
 
 ## Free-air diagnosis
 
-| Option | Default | Units / constraint | Meaning | Runtime SET |
-|---|---|---|---|---|
-| `diagnostic_enabled` | `False` | bool | Allow supervised diagnosis; default disabled. | — |
-| `diagnostic_auto` | `False` | bool | Automatic diagnosis only after explicit clearance acknowledgement. | — |
-| `diagnostic_match_speed` | `False` | bool | Match incident speed within configured ceiling and lower limit. | — |
-| `diagnostic_force_limit` | `0.0` | g; ≥0 | Measured safe cap required before diagnosis; zero is not a calibrated limit. | — |
-| `diagnostic_force_min` | `0.0` | g; ≥0 | Manual fallback lower bound; not authority for auto recovery. | — |
-| `diagnostic_force_max` | `0.0` | g; ≥0 | Manual fallback upper bound; must be below calibrated cap. | — |
-| `diagnostic_speed` | `3.0` | mm/s; 0.5–6 | Configured E feed speed. | — |
-| `diagnostic_pulse_mm` | `0.5` | mm; 0.5–3 | Minimum pulse length; actual max(minimum, speed × 0.5 s). | — |
-| `diagnostic_pulses` | `3` | count; 2–3 | Number of diagnostic pulses. | — |
-| `diagnostic_baseline_span` | `30.0` | g; >0 | Allowed stationary diagnostic baseline range. | — |
-| `diagnostic_max_sample_gap_s` | `0.05` | s; >0 | Maximum gap for diagnostic sample coverage. | — |
-| `diagnostic_shutdown_on_limit` | `True` | bool | Request host shutdown on diagnostic cap; not an instant hardware interlock. | — |
+| Legacy flat option | Default | Meaning |
+|---|---|---|
+| diagnostic_enabled | False | Allow supervised diagnosis |
+| diagnostic_auto | False | Automatic diagnosis after explicit safe clearance |
+| diagnostic_match_speed | False | Match incident speed up to configured speed |
+| diagnostic_speed | 3.0 | E-axis filament mm/s, 0.5–6 |
+| diagnostic_max_extrusion | 0 | Single native G1 distance, mm, 0–100; zero refuses motion |
+| diagnostic_timeout | 60 | Evidence deadline, s; not a motion cancellation timer |
+| diagnostic_healthy_windows | 3 | Consecutive trusted healthy windows |
+| diagnostic_force_limit | 0 | Inherit primary limit; positive override may only tighten it |
+
+Old pulse/min/max/baseline-span and max-pending options are accepted for migration
+but do not select continuous diagnostic scoring. diagnostic_max_sample_gap_s
+and diagnostic_shutdown_on_limit (default False) apply to legacy stationary
+pre-resume capture. A single native G1 is not cancellable by ordinary PAUSE.
+Only configure a hardware-qualified distance, sufficient for the selected
+confirmation windows; do not enable unattended diagnosis before validation.
+
+## Optional modular CFG
+
+```ini
+[filament_force]
+sensor: load_cell_probe
+
+[filament_force_signal]
+tare_mode: auto
+tare_duration: 1.0
+rolling_window: 0.05
+detection_length: 7.0
+
+[filament_force_strategy absolute_force]
+force_limit: 4000.0
+dwell_s: 0.15
+
+[filament_force_strategy statistical_force]
+high_sigma: 4.0
+confirm_windows: 3
+
+[filament_force_model speed_bin]
+history_n: 16
+min_learn_windows: 5
+persistence: True
+
+[filament_force_diagnostic]
+enabled: False
+auto: False
+match_speed: True
+speed: 3.0
+extrusion_distance: 0
+timeout: 60.0
+healthy_windows: 3
+
+[filament_force_diagnostic_strategy absolute_force]
+force_limit: 0
+
+[filament_force_diagnostic_strategy statistical_force]
+confirm_windows: 3
+
+[filament_force_recovery]
+auto_resume_enabled: False
+first_layer_z_enabled: False
+```
+
+Do not duplicate a flat option in a scoped section. Remove the old entry when
+moving it. Omitted diagnostic statistical options inherit current primary
+values; supported overrides: high_sigma, min_delta_g, confirm_windows,
+recover_windows, max_gap_s, drop_ratio, runout_max_level_g, trip_high.
+Optional diagnostic dwell_s may only tighten the primary dwell. Signal
+extraction and learned model parameters remain shared. Equivalent effective
+primary values preserve the old model fingerprint. Force calibration saves to
+the configured primary force-limit location. For manual hot tare use
+tare_mode: manual and FILAMENT_FORCE_TARE CONFIRM=1 after verified safe
+stationary clearance before effective printing E.
 
 ## Recovery and first layer
 

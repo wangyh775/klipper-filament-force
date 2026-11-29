@@ -104,3 +104,9 @@ automatic recovery can rely on them.
   nozzle. Existing physical clearance and operator correction still required.
 - Software tests cannot certify physical stopping, force margins, or actual
   flow. Hardware qualification is still required.
+
+## I — current bilingual user documentation
+
+README, configuration reference, native events, diagnostic design and recovery
+handbook now describe native continuous G-code and scoped CFG. Historical review
+reports remain historical. No firmware modification or hardware validation.

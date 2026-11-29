@@ -56,20 +56,75 @@
 
 ## 浮空诊断
 
-| 参数 | 默认值 | 单位/约束 | 说明 | 运行时 SET |
-|---|---|---|---|---|
-| `diagnostic_enabled` | `False` | bool | 允许监督诊断，默认关闭。 | — |
-| `diagnostic_auto` | `False` | bool | 仅在明确浮空授权后自动诊断。 | — |
-| `diagnostic_match_speed` | `False` | bool | 在配置速度上限和最低速度内匹配故障速度。 | — |
-| `diagnostic_force_limit` | `0.0` | g; ≥0 | 诊断需实测安全力上限；零不是已标定限制。 | — |
-| `diagnostic_force_min` | `0.0` | g; ≥0 | 人工备用下限，不能授权自动恢复。 | — |
-| `diagnostic_force_max` | `0.0` | g; ≥0 | 人工备用上限，必须小于标定上限。 | — |
-| `diagnostic_speed` | `3.0` | mm/s; 0.5–6 | 诊断 E 轴进给速度。 | — |
-| `diagnostic_pulse_mm` | `0.5` | mm; 0.5–3 | 最小脉冲长度；实际为 max(最小长度, 速度×0.5 s)。 | — |
-| `diagnostic_pulses` | `3` | count; 2–3 | 诊断脉冲次数。 | — |
-| `diagnostic_baseline_span` | `30.0` | g; >0 | 诊断静止基准力最大极差。 | — |
-| `diagnostic_max_sample_gap_s` | `0.05` | s; >0 | 诊断采样覆盖的最大间隔。 | — |
-| `diagnostic_shutdown_on_limit` | `True` | bool | 诊断超限请求主机停机，不是瞬时硬件联锁。 | — |
+| 旧主配置参数 | 默认值 | 说明 |
+|---|---|---|
+| diagnostic_enabled | False | 允许监督诊断 |
+| diagnostic_auto | False | 明确浮空授权后自动诊断 |
+| diagnostic_match_speed | False | 匹配故障速度，配置速度为上限 |
+| diagnostic_speed | 3.0 | E 轴耗材进给 mm/s，0.5–6 |
+| diagnostic_max_extrusion | 0 | 单条原生 G1 挤出距离 mm，0–100；0 禁止运动 |
+| diagnostic_timeout | 60 | 证据时间上限 s，不是运动取消定时器 |
+| diagnostic_healthy_windows | 3 | 连续可信健康窗口数 |
+| diagnostic_force_limit | 0 | 继承首次检测阈值；正数只能收紧 |
+
+旧脉冲、人工上下限、诊断基准跨度及待执行量参数仅兼容读取，
+不再用于连续诊断评分。diagnostic_max_sample_gap_s 与
+diagnostic_shutdown_on_limit（默认 False）用于旧的恢复前静止采集。
+原生 G1 无法通过普通 PAUSE 可靠取消。距离须实机验证最坏剩余运动
+且满足确认窗口要求；不得未经验证启用无人值守诊断。
+
+## 可选多配置段
+
+```ini
+[filament_force]
+sensor: load_cell_probe
+
+[filament_force_signal]
+tare_mode: auto
+tare_duration: 1.0
+rolling_window: 0.05
+detection_length: 7.0
+
+[filament_force_strategy absolute_force]
+force_limit: 4000.0
+dwell_s: 0.15
+
+[filament_force_strategy statistical_force]
+high_sigma: 4.0
+confirm_windows: 3
+
+[filament_force_model speed_bin]
+history_n: 16
+min_learn_windows: 5
+persistence: True
+
+[filament_force_diagnostic]
+enabled: False
+auto: False
+match_speed: True
+speed: 3.0
+extrusion_distance: 0
+timeout: 60.0
+healthy_windows: 3
+
+[filament_force_diagnostic_strategy absolute_force]
+force_limit: 0
+
+[filament_force_diagnostic_strategy statistical_force]
+confirm_windows: 3
+
+[filament_force_recovery]
+auto_resume_enabled: False
+first_layer_z_enabled: False
+```
+
+迁移时删除主段中对应旧参数，不允许重复设置。未覆盖的诊断统计参数
+继承当前首次检测配置；可覆盖 high_sigma、min_delta_g、confirm_windows、
+recover_windows、max_gap_s、drop_ratio、runout_max_level_g、trip_high。
+诊断 dwell_s 可单独收紧，不得放宽基础保护。特征计算及模型设置共享。
+首次检测有效参数不变时保留旧模型指纹；超限标定写回对应配置位置。
+热态显式去皮可设置 tare_mode: manual，在安全静止浮空且有效打印挤出前
+执行 FILAMENT_FORCE_TARE CONFIRM=1。
 
 ## 恢复与首层补偿
 

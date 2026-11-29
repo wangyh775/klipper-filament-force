@@ -21,7 +21,7 @@ flowchart TD
  A["HIGH / hard force / model mismatch"] --> B["Acknowledge fault pause"]
  B --> C{"Explicit safe clearance?"}
  C -->|no| X["Stay paused; inspect"]
- C -->|yes| D["Baseline and 2–3 extrusion pulses"]
+ C -->|yes| D["Inherited tare and one native G1"]
  D --> E{"Diagnosis"}
  E -->|repeated high| F["CONFIRMED_JAM"]
  F --> X
@@ -42,11 +42,18 @@ flowchart TD
 
 MONITORING → PREPARING → WAITING_DIAGNOSIS → DIAGNOSING → CONFIRMED_JAM / WAITING_RECOVERY / FAILED.
 
-With opt-in automatic recovery, WAITING_RECOVERY → RESUMING → VERIFYING → MONITORING or FAILED. No diagnostic or recovery samples train the normal model. Reset transient recovery state on cancellation, completion, new job, or shutdown. Preserve hard-force protection during printing and diagnostic peak limiting during each bounded pulse. Only one diagnostic per incident. Cap and count automatic retries per job; re-arm only after consecutive healthy windows. Unknown layer, unlearned speed, unstable baseline, missing samples, temperature change, or invalid recovery conditions never authorize automatic resumption.
+With opt-in automatic recovery, WAITING_RECOVERY → RESUMING → VERIFYING → MONITORING or FAILED. No diagnostic or recovery samples train the normal model. Reset transient recovery state on cancellation, completion, new job, or shutdown. Preserve hard-force protection during printing and model-free force protection during the finite native move. Only one diagnostic per incident. Cap and count automatic retries per job; re-arm only after consecutive healthy windows. Unknown layer, unlearned speed, unstable baseline, missing samples, temperature change, or invalid recovery conditions never authorize automatic resumption.
 
 ## Diagnosis
 
-Reuse the existing short forward extrusion pulses and the learned printing speed-bin reference, frozen at incident start; default to a fixed configured E-axis speed of 3 mm/s (0.5–6 mm/s); optional matching uses the triggering speed up to this configured ceiling. Actual pulse length is max(configured minimum, speed × 0.5 s), bounded to 3 mm; the default at 3 mm/s is 1.5 mm per pulse. Allow a diagnostic at or above the incident speed across trusted bins; a slower diagnostic must stay within 20% and the same bin. The diagnostic mean is not exactly the print-window statistic: a healthy-looking force is evidence against a gross restriction, not proof of normal flow. If no matching learned reference exists, require explicit calibrated manual bounds or remain inconclusive. Never train on fault-test data. A force cap stops subsequent pulses, not an in-flight move; it is an inconclusive safety stop, not authorization to run the confirmed-jam action.
+One explicitly qualified finite native G1 E move inherits the job tare.
+Independent calculators reuse the frozen shared model, hard-force and statistical
+strategies. No diagnosis data trains the model. Untrusted/missing references
+cannot authorize recovery. Distance defaults to zero (refuse motion); speed
+is configurable or matched up to the ceiling. Force limit publishes immediately
+and remains paused after drain; ordinary PAUSE does not cancel native G1.
+The distance requires hardware worst-case qualification, and the timeout is
+an evidence deadline, not a cancellation mechanism.
 
 ## Recovery
 
@@ -74,4 +81,4 @@ flowchart TD
 
 [Configuration](CONFIGURATION.md) · [Diagnosis](diagnostic-recovery.md) · [Architecture](algorithm-boundaries.md) · [H validation](H_VALIDATION.md)
 
-For physical interpretation, pulse timing diagrams and detailed gates, see [Recovery handbook](RECOVERY.md).
+For physical interpretation, continuous diagnosis details and detailed gates, see [Recovery handbook](RECOVERY.md).

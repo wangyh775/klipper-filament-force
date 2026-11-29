@@ -99,37 +99,35 @@ post_update_script: install.sh
 - FILAMENT_FORCE_JAM_ACTION：诊断前准备。核心已暂停；自定义宏负责安全停靠、浮空、废料处理。参数 TOOL、SOURCE、FORCE_G、E_SPEED、TARGET、FIRST_LAYER。
 - FILAMENT_FORCE_CONFIRMED_JAM_ACTION：浮空重复高阻力时调用。另含 DIAG_MEAN_G、DIAG_PEAK_G、RESULT。默认提示并保持暂停；不要从该宏直接恢复。
 
-配置示例（诊断力限制需实测标定）：
+配置示例（将对应旧参数移出主配置段，不要重复设置）：
 
 ```ini
-[filament_force]
-sensor: load_cell_probe
-diagnostic_enabled: False
-diagnostic_auto: False
-diagnostic_speed: 3.0
-diagnostic_match_speed: False
-diagnostic_force_limit: 0
-diagnostic_force_min: 0
-diagnostic_force_max: 0
-diagnostic_pulse_mm: 0.5
-diagnostic_pulses: 3
-diagnostic_baseline_span: 30.0
+[filament_force_diagnostic]
+enabled: False
+auto: False
+speed: 3.0
+match_speed: True
+extrusion_distance: 0
+healthy_windows: 3
+timeout: 60.0
+
+[filament_force_diagnostic_strategy absolute_force]
+force_limit: 0
+
+[filament_force_recovery]
 auto_resume_enabled: False
-auto_resume_max_attempts: 2
-auto_resume_verify_windows: 3
-recovery_verify_timeout: 60.0
 first_layer_z_enabled: False
-first_layer_z_step: 0.02
-first_layer_z_max_adjustments: 3
-first_layer_z_max_total: 0.06
-first_layer_z_cooldown_s: 10.0
-first_layer_z_max_height: 0.60
-first_layer_z_max_force: 2000.0
-first_layer_verify_windows: 2
-first_layer_min_improvement: 0.15
 ```
 
-诊断速度默认固定 3 mm/s（E 轴耗材进给，范围 0.5–6 mm/s），可通过 CFG 修改。可选匹配模式以该配置速度为上限。脉冲最短持续时间 0.5 s，实际长度为 max(配置最小长度, 速度×0.5 s)，最大 3 mm；默认实际 1.5 mm/次，三次合计 4.5 mm。高温 PEEK 的允许流量及安全载荷必须实测。诊断受力优先复用对应速度组打印模型，人工上下限仅为备用；诊断数据不训练模型。诊断速度不低于故障速度时，两个速度组模型均可信即可跨组评估恢复；诊断速度较低时仅允许同组且偏差不超过 20%。仍需实机验证。正常受力不保证实际出料；力超限终止后续脉冲，不会即时撤销已排队运动。
+诊断采用一次有限距离原生 G1 E 连续挤出，速度单位为 E 轴耗材 mm/s；
+匹配模式以配置速度为上限。距离默认为 0，必须先实机验证整个剩余
+距离在堵头时是否可接受，并满足统计窗口长度要求后才能授权运动。
+力上限为 0 表示继承首次检测阈值。诊断继承打印任务的软件去皮及共享
+模型，独立计算窗口，不学习。正常受力不证明真实出料。超限即时发布
+事件并禁止自动恢复；普通 PAUSE 无法可靠撤销已提交的 G1，剩余距离
+仍可能执行。首层 Z 补偿关闭时保持暂停。
+
+详见[配置参数参考](docs/CONFIGURATION.zh-CN.md)。
 
 人工确认喷嘴安全浮空后执行 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1。自动诊断仅在经过验证的准备宏执行 M400 后显式调用 FILAMENT_FORCE_DIAG_READY CLEARANCE=1 时授权，默认宏不移动、不授权。人工命令默认只诊断；RECOVER=1 才请求恢复。
 

@@ -153,7 +153,7 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     def restore_ready() -> bool:
         return (generation == self._diag_generation and self._diag is d
                 and self.actions.print_stats_state() == "paused"
-                and self.actions.pending_recheck
+                and bool(self.actions.pending_recheck)
                 and self.actions.pending_tool == self.active_tool
                 and toolhead.get_extruder() is self._extruder)
 
