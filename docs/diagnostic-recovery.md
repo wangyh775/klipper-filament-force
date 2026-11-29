@@ -9,12 +9,36 @@ Keep the existing per-speed-bin force model, statistical confirmation and indepe
 Both statistical HIGH and absolute-force trips (and persistent model-validation mismatch) enter the same JAM workflow. A hard trip is urgent evidence of overload, not proof of a nozzle obstruction. Stop the print before diagnosing. Runout retains its existing independent pause path.
 
 Two weak G-code strategies:
-- `FILAMENT_FORCE_JAM_ACTION`: pre-diagnosis pause/park/clearance preparation. Preserve the existing name and parameters; add SOURCE and E_SPEED. Default pauses and waits for movement, without inventing a park location. Core enforces pause even if an overridden macro omits it.
+- `FILAMENT_FORCE_JAM_ACTION`: pre-diagnosis pause/park/clearance preparation. Preserve the existing name and parameters; add SOURCE and E_SPEED. Default is a no-op after core fault-pause acknowledgement; it does not invent a park location. Core enforces pause even if an overridden macro omits it.
 - `FILAMENT_FORCE_CONFIRMED_JAM_ACTION`: after repeatable high free-air resistance, leave the job paused and report by default. Custom actions may notify or perform independently validated cleanup; must not resume the job directly.
 
 The first strategy must return with the nozzle clear of the bed and print, all axes safely positioned, and waste safely collected. For unattended diagnosis it must explicitly signal clearance using `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` after M400. The default does not grant clearance. Manual `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1` remains available.
 
 ## State machine
+
+```mermaid
+flowchart TD
+ A["HIGH / hard force / model mismatch"] --> B["Acknowledge fault pause"]
+ B --> C{"Explicit safe clearance?"}
+ C -->|no| X["Stay paused; inspect"]
+ C -->|yes| D["Baseline and 2–3 extrusion pulses"]
+ D --> E{"Diagnosis"}
+ E -->|repeated high| F["CONFIRMED_JAM"]
+ F --> X
+ E -->|low, mixed, missing, cap| X
+ E -->|flow compatible| G{"Recovery authorized and all gates passed?"}
+ G -->|no| X
+ G -->|yes| H{"Explicit layer 1?"}
+ H -->|yes| I["Bounded Z transaction"]
+ H -->|other known layer| J["No Z change"]
+ I --> K["Resume and acknowledge"]
+ J --> K
+ K --> L["Freeze learning; verify healthy windows"]
+ L -->|pass| M["MONITORING"]
+ L -->|fail| X
+ L -->|bounded retry| B
+```
+
 
 MONITORING → PREPARING → WAITING_DIAGNOSIS → DIAGNOSING → CONFIRMED_JAM / WAITING_RECOVERY / FAILED.
 
@@ -32,6 +56,20 @@ Non-first layer: no Z correction; allow bounded automatic resume after a normal 
 
 ## Validation
 
-Test both original trip sources, both strategy hooks, missing clearance, no learned model, high/low/mixed/no-sample diagnosis, capped attempts, verification timeout, cancel/restart, stale callbacks and preservation of learned histories. First-layer offsets must be applied in a verified resume path and removed without overwriting unrelated user adjustments. Hardware qualification is required before enabling unattended actions. Keep defaults conservative. Implementation is on the experimental branch. Automatic diagnosis requires explicit safe-park acknowledgement, and automatic recovery requires an explicit tested resume_gcode. See README, configuration comments and the PR for validation status before enabling options.
+Test both original trip sources, both strategy hooks, missing clearance, no learned model, high/low/mixed/no-sample diagnosis, capped attempts, verification timeout, cancel/restart, stale callbacks and preservation of learned histories. First-layer offsets must be applied in a verified resume path and removed without overwriting unrelated user adjustments. Hardware qualification is required before enabling unattended actions. Keep defaults conservative. The v0.2 candidate is in PR #7. Automatic diagnosis requires explicit safe-park acknowledgement, and automatic recovery requires an explicit tested resume_gcode or custom resume action. See README, configuration comments and the PR for validation status before enabling options.
 
 Reset the consecutive retry budget after a sustained healthy run (default 60 s), retaining a separate per-job total. See [event protocol](events.md).
+
+## Z transaction
+
+```mermaid
+flowchart TD
+ A["Check PAUSE_STATE and Z limits"] --> B["Persist correction intent"]
+ B --> C["Stage corrected coordinates"]
+ C --> D["Execute resume; read actual origin"]
+ D -->|expected origin| E["Commit ledger and counters"]
+ D -->|old origin and unchanged state| F["Rollback"]
+ D -->|ambiguous| G["Uncertain: manual reconciliation"]
+```
+
+[Configuration](configuration.md) · [Diagnosis](diagnostic-recovery.md) · [Architecture](algorithm-boundaries.md) · [H validation](H_VALIDATION.md)

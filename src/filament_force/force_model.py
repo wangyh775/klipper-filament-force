@@ -11,7 +11,7 @@ import math
 import statistics
 from collections import deque
 from collections.abc import Sequence
-from typing import Deque, NamedTuple
+from typing import Deque, NamedTuple, Protocol
 
 DEFAULT_SPEED_BIN_EDGES: tuple[float, ...] = (1.0, 2.0, 4.0, 7.0)
 
@@ -54,8 +54,17 @@ def speed_bin_index(e_speed: float, edges: Sequence[float]) -> int:
     return len(edges)
 
 
+class ForceStatistics(Protocol):
+    """Read-only statistics contract shared by models and legacy adapters."""
+
+    @property
+    def learned(self) -> bool: ...
+
+    def mean_stdev(self) -> MeanStdev: ...
+
+
 def expected_force_stats(
-    bins: Sequence[RollingForceHistory],
+    bins: Sequence[ForceStatistics],
     e_speed: float,
     edges: Sequence[float],
 ) -> MeanStdev | None:

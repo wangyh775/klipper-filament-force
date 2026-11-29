@@ -10,7 +10,7 @@ from statistics import median
 from math import isfinite
 from enum import Enum
 
-from .force_signal import Sample
+from .signal_core import Sample
 
 
 class Diagnosis(str, Enum):

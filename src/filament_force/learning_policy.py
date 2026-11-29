@@ -11,6 +11,8 @@ are enabled; preserve the existing model semantics.
 """
 from __future__ import annotations
 
+from .force_model import RollingForceHistory
+
 
 def admit_history_window(*, allowed: bool, learned: bool, normal: bool,
                          level_g: float, mean_g: float) -> bool:
@@ -28,3 +30,11 @@ def admit_cross_reference(*, allowed: bool, speed_normal: bool = True,
 
 def admit_restored_window(*, allowed: bool, pending_validation: bool) -> bool:
     return allowed and not pending_validation
+
+
+def update_history(model: RollingForceHistory, *, allowed: bool, learned: bool,
+                   normal: bool, level_g: float, mean_g: float) -> None:
+    """The learning layer alone applies the unchanged admission rule."""
+    if admit_history_window(allowed=allowed, learned=learned, normal=normal,
+                            level_g=level_g, mean_g=mean_g):
+        model.append(level_g)

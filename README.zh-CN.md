@@ -4,6 +4,35 @@
 
 基于热端称重传感器的 Klipper/Kalico 挤出力监控模块，用于检测堵头、断料和送料异常。需要 `[load_cell_probe]` 或 `[load_cell]`。模块由 Klippy 主机进程加载，不是独立服务，不需要重新编译 MCU 固件。
 
+## 文档导航
+
+[完整配置参考](docs/configuration.zh-CN.md) · [图解原理](docs/principles.zh-CN.md) · [模块架构](docs/algorithm-boundaries.zh-CN.md) · [诊断恢复](docs/diagnostic-recovery.zh-CN.md) · [H validation](docs/H_VALIDATION.md)
+
+![受力统计阈值示意（非实测）](docs/media/force-bands.zh-CN.svg)
+
+```mermaid
+flowchart TD
+ A["标定称重传感器"] --> S["signal_core: 受力与 E 窗口"]
+ E["E 位置及时间"] --> S
+ A --> H["protection_controller"]
+ S --> Q{"窗口合格？"}
+ Q -->|是| P["detection_pipeline"]
+ Q -->|重复无效| H
+ P --> M["force_model / learning_policy"]
+ P --> B["band_detection / confirmation"]
+ B --> F["fault_controller / IncidentContext"]
+ H --> F
+ F --> D["diagnostic_controller / free_air"]
+ D --> R["recovery_controller / Z transaction"]
+ R --> F
+ M --> J["model_codec / json_store"]
+ F --> T["event_adapter / EventJournal"]
+ T --> N["Moonraker"]
+ F --> G["Klippy 动作与停机"]
+ R --> G
+```
+
+
 ## 安装与更新
 
 稳定分支：
@@ -15,7 +44,7 @@ cd klipper-filament-force
 ./install.sh ~/klipper
 ```
 
-如果 Kalico 实际源码目录为 ~/kalico，则执行 `./install.sh ~/kalico`。安装器建立从 `klippy/extras/filament_force/` 到仓库 `src/filament_force/` 的符号链接，清理缓存，交互询问是否复制配置与重启服务。已有配置不会覆盖；不需要 pip 安装。当前恢复功能位于实验分支 feature/diagnostic-recovery-fsm，未通过全部集成及实机验证前不要用于生产打印。
+如果 Kalico 实际源码目录为 ~/kalico，则执行 `./install.sh ~/kalico`。安装器建立从 `klippy/extras/filament_force/` 到仓库 `src/filament_force/` 的符号链接，清理缓存，交互询问是否复制配置与重启服务。已有配置不会覆盖；不需要 pip 安装。v0.2 框架候选版位于 PR #7（refactor/filament-force-framework），尚未完成实机验收。
 
 在 printer.cfg 中加入：
 
@@ -48,13 +77,15 @@ post_update_script: install.sh
 
 ## 初次使用与检测
 
-确认称重传感器已标定、耗材已装载、设备允许的安全载荷已明确。绝对力阈值可通过 `FILAMENT_FORCE_SET OH_SHIT_FORCE=<g>` 临时调整；项目提供 `FILAMENT_FORCE_CAL_OH_SHIT` 冷挤出峰值标定及 SAVE_CONFIG 持久化。冷挤出主动制造高负载并绕过温度限制，仅在确认硬件安全后监督执行，禁止打印中执行。不要在 include 文件中重复定义通过 SAVE_CONFIG 写入 printer.cfg 的 oh_shit_force。
+确认称重传感器已标定、耗材已装载、设备允许的安全载荷已明确。绝对力阈值可通过 `FILAMENT_FORCE_SET OH_SHIT_FORCE=<g>` 临时调整；项目提供 `FILAMENT_FORCE_CAL_OH_SHIT` 冷挤出峰值标定及 SAVE_CONFIG 持久化。冷挤出标定为可选试验，不是首次使用要求。冷挤出主动制造高负载并绕过温度限制，仅在确认硬件安全后监督执行，禁止打印中执行。不要在 include 文件中重复定义通过 SAVE_CONFIG 写入 printer.cfg 的 oh_shit_force。
 
 统计检测按 E 轴进给距离划分窗口（默认 7 mm），按挤出速度组学习受力均值和标准差。默认三个异常窗口确认统计堵头。独立绝对力保护无需模型。断料使用低力参考。有效窗口与传感器状态、空闲、回抽和最低挤出速度有关。
 
-## 模型持久化
+## 学习日志与模型持久化
 
-默认启用：model_persistence=True、model_save_interval=60 秒。模型保存到 ~/printer_data/config/filament_force_model.json；非默认 model_profile 使用独立文件。采用原子写入及独立工作线程；仅保存健康窗口，不保存运行中的异常计数、零点和故障状态。重启后先验证恢复的参考，连续不匹配会暂停而不是把异常学成正常。工艺、材料、喷嘴、温度、PA 或传感器安装改变时使用新模型标识。FILAMENT_FORCE_RESET [TOOL=n] 清除相应历史并尝试持久化，不能用它掩盖未解决的故障。
+`debug_log: True` 写入 klippy.log 详细窗口；`quiet: False` 显示学习成熟及保存提示。也可临时执行 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0`。更换探头后应使用独立 model_profile、重新验证标定与保护阈值。
+
+默认启用：model_persistence=True、model_save_interval=60 秒。模型保存到 ~/printer_data/config/filament_force_model.json；非默认 model_profile 使用独立文件。采用原子写入及独立工作线程；仅保存健康窗口，不保存运行中的异常计数、零点和故障状态。重启后先验证恢复的参考，连续不匹配会暂停而不是把异常学成正常。工艺、材料、喷嘴、温度、PA 或传感器安装改变时使用新模型标识。旧 main 的模型可能因新增采样指纹被判 incompatible，并自动重新学习；不是 JSON 文件损坏。FILAMENT_FORCE_RESET [TOOL=n] 清除相应历史并尝试持久化，不能用它掩盖未解决的故障。
 
 ## 统一堵头诊断（实验功能）
 
@@ -63,7 +94,7 @@ post_update_script: install.sh
 - FILAMENT_FORCE_JAM_ACTION：诊断前准备。核心已暂停；自定义宏负责安全停靠、浮空、废料处理。参数 TOOL、SOURCE、FORCE_G、E_SPEED、TARGET、FIRST_LAYER。
 - FILAMENT_FORCE_CONFIRMED_JAM_ACTION：浮空重复高阻力时调用。另含 DIAG_MEAN_G、DIAG_PEAK_G、RESULT。默认提示并保持暂停；不要从该宏直接恢复。
 
-配置示例（均为实验分支参数，诊断力限制需标定）：
+配置示例（诊断力限制需实测标定）：
 
 ```ini
 [filament_force]
@@ -99,7 +130,7 @@ first_layer_min_improvement: 0.15
 
 ## 自动恢复与首层补偿
 
-自动恢复需显式启用、明确层数、匹配可信模型、同一工具和温度，以及实测兼容的 resume_gcode。非首层诊断正常可有限恢复，不改 Z；首层则需单独启用 first_layer_z_enabled。每次补偿默认 0.02 mm，最多三次且累计不超过 0.06 mm。修改兼容 Kalico PAUSE_STATE 的 Z 基准与恢复位置，避免被 RESUME 覆盖，恢复后检查实际偏移。仅在确认打印机正方向增加喷嘴间隙、运动路径安全且恢复宏兼容时启用。
+自动恢复需显式启用、明确层数、匹配可信模型、同一工具和温度，以及实测兼容的 resume_gcode 或自定义 RESUME_ACTION。非首层诊断正常可有限恢复，不改 Z；首层则需单独启用 first_layer_z_enabled。每次补偿默认 0.02 mm，最多三次且累计不超过 0.06 mm。修改兼容 Kalico PAUSE_STATE 的 Z 基准与恢复位置，避免被 RESUME 覆盖，恢复后检查实际偏移。仅在确认打印机正方向增加喷嘴间隙、运动路径安全且恢复宏兼容时启用。
 
 恢复后冻结正常模型，首层默认两个健康窗口，非首层三个健康窗口；60 秒超时暂停。首层若高力持续且归一化异常改善至少 15%，可有限重试；严重超限、低力或无改善时暂停。绝对峰值和窗口均值不直接比较改善率。结束时尝试只撤销本任务的补偿，异常关机或宏改变偏移时需人工检查。不会自动修改 PA。
 
@@ -142,10 +173,10 @@ uv run ty check src tests
 
 ## 原生事件与远程监控
 
-参见 [事件协议（中英文）](docs/events.md)。原生 Klippy 事件 filament_force:<kind> 与状态对象 filament_force.events 同时提供，堵头事件包含故障前受力轨迹、窗口统计与唯一 ID。默认保留 30 秒轨迹、最多 512 个保峰降采样点及最近 16 个事件；非完整原始 ADC 数据。可选 Moonraker 组件注册并广播独立的 `notify_filament_force_*` JSON-RPC 通知，携带完整事件负载，且不依赖任何消费端。安装及协议见 [事件接口](docs/events.zh-CN.md)。连续健康打印默认 60 秒后重置连续恢复次数，单任务累计次数独立记录。
+参见 [中文事件协议](docs/events.zh-CN.md)。原生 Klippy 事件 filament_force:<kind> 与状态对象 filament_force.events 同时提供，堵头事件包含故障前受力轨迹、窗口统计与唯一 ID。默认保留 30 秒轨迹、最多 512 个保峰降采样点及最近 16 个事件；非完整原始 ADC 数据。可选 Moonraker 组件注册并广播独立的 `notify_filament_force_*` JSON-RPC 通知，携带完整事件负载，且不依赖任何消费端。安装及协议见 [事件接口](docs/events.zh-CN.md)。连续健康打印默认 60 秒后重置连续恢复次数，单任务累计次数独立记录。
 
 ### 独立故障暂停与恢复
 
 使用 `FILAMENT_FORCE_PAUSE`、`FILAMENT_FORCE_RESUME` 管理模块所有的故障暂停；自定义 `FILAMENT_FORCE_PAUSE_ACTION`、`FILAMENT_FORCE_RESUME_ACTION` 弱定义宏覆盖执行动作。未定义时复用原生 PAUSE/RESUME（已有 resume_gcode 保留）。普通暂停不由模块接管。详见 [暂停恢复接口](docs/pause-resume.md)。
 
-算法模块职责见 [算法模块边界](docs/algorithm-boundaries.md)。
+算法模块职责见 [算法模块边界](docs/algorithm-boundaries.zh-CN.md)。
