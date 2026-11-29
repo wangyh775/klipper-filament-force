@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any, cast
 from . import force_model
 from .diagnostic_policy import select_pulse
 from .continuous_diagnostic import ContinuousEvidence, run_native_extrusion, validate_extrusion
-from .strategies import (DetectorSession, SpeedBinModelSource,
-                         StatisticalForceStrategy, AbsoluteForceConfig, AbsoluteForceStrategy)
+from .strategies import (DetectorSession, AbsoluteForceConfig, make_absolute,
+                         make_speed_bin_source, make_statistical, WindowStrategyGroup)
 from .signal_core import EWindowAccumulator
 from .section_config import diagnostic_statistical
 from .events import EventJournal
@@ -99,7 +99,7 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         raise gcmd.error(str(exc))
     book = self._book_for(self.active_tool)
     key = self.active_tool if self.active_tool >= 0 else -1
-    source = SpeedBinModelSource(book, self.speed_bin_edges, self._restored_bins, key)
+    source = make_speed_bin_source(book, self.speed_bin_edges, self._restored_bins, key)
     diag_bin = force_model.speed_bin_index(speed, self.speed_bin_edges)
     incident_bin = force_model.speed_bin_index(self._incident_speed, self.speed_bin_edges)
     ref = self._force_reference(book, diag_bin)
@@ -130,9 +130,9 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     dwell = min(self.jam_dwell_s, getattr(self, "_diagnostic_dwell", None) or self.jam_dwell_s)
     session = DetectorSession(reference,
         EWindowAccumulator(self.detection_length, self.rolling_window),
-        AbsoluteForceStrategy(AbsoluteForceConfig(limit, dwell,
-                                                  self.window_max_sample_gap_s)),
-        StatisticalForceStrategy(source, stats_config, allow_learning=False),
+        make_absolute(AbsoluteForceConfig(limit, dwell,
+                                          self.window_max_sample_gap_s)),
+        WindowStrategyGroup((make_statistical(source, stats_config, allow_learning=False),)),
         key, self.window_min_samples, self.window_max_sample_gap_s,
         self.poll_interval + self.sample_max_age_s, self.diagnostic_healthy_windows,
         max_window_gap_s=stats_config.max_gap_s)

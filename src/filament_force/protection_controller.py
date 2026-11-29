@@ -9,7 +9,7 @@ from .free_air import FreeAirDiagnostic
 from .recovery import RecoveryState
 from .band_detection import TripKind
 from .signal_core import Sample, WindowLevel
-from .strategies import AbsoluteForceConfig, AbsoluteForceStrategy
+from .strategies import AbsoluteForceConfig, make_absolute
 from .runtime_contract import ff_line as _ff_line
 
 if TYPE_CHECKING:
@@ -178,7 +178,7 @@ def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
                                  self.window_max_sample_gap_s)
     strategy = getattr(self, "_primary_absolute", None)
     if strategy is None:
-        strategy = self._primary_absolute = AbsoluteForceStrategy(config)
+        strategy = self._primary_absolute = make_absolute(config)
     # Preserve the existing host lifecycle reset and runtime SET semantics.
     strategy.config = config
     strategy.above_since = self._jam_above_since

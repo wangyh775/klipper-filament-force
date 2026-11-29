@@ -92,3 +92,34 @@ def test_detector_health_requires_consecutive_qualified_windows() -> None:
     assert d.compatible
     d.reset()
     assert not d.compatible
+
+
+def test_runtime_factory_instances_and_model_adapter() -> None:
+    from filament_force.strategies import make_absolute, make_statistical, make_speed_bin_source
+    model = source()
+    adapter = make_speed_bin_source(model.book, model.edges, model.pending, model.tool)
+    assert adapter.book is model.book
+    a = make_absolute(AbsoluteForceConfig(4000., .15))
+    b = make_absolute(AbsoluteForceConfig(4000., .15))
+    assert a is not b
+    primary = make_statistical(adapter, StatisticalConfig(), allow_learning=True)
+    diagnostic = make_statistical(adapter, StatisticalConfig(), allow_learning=False)
+    assert primary is not diagnostic
+
+
+def test_conservative_multi_strategy_fusion() -> None:
+    from unittest.mock import Mock
+    from filament_force.strategies import WindowDecision, WindowStrategyGroup
+    healthy = Mock()
+    healthy.observe_window.return_value = WindowDecision(None, AnomalyKind.NONE, True, True)
+    unknown = Mock()
+    unknown.observe_window.return_value = WindowDecision()
+    group = WindowStrategyGroup((healthy, unknown))
+    assert not group.observe_window(1000., context(1.)).healthy
+    unknown.observe_window.return_value = WindowDecision(AnomalyKind.LOW, AnomalyKind.LOW, False, True)
+    assert group.observe_window(1000., context(2.)).trip is AnomalyKind.LOW
+    healthy.observe_window.return_value = WindowDecision(AnomalyKind.HIGH, AnomalyKind.HIGH, False, True)
+    assert group.observe_window(1000., context(3.)).trip is AnomalyKind.HIGH
+    group.reset()
+    healthy.reset.assert_called_once()
+    unknown.reset.assert_called_once()

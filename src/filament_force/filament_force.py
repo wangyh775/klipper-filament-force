@@ -51,8 +51,8 @@ from .tare import TareCapture
 from . import tare_controller
 from .section_config import SectionConfig, diagnostic_overrides
 from .continuous_diagnostic import ContinuousEvidence
-from .strategies import (StatisticalConfig, SpeedBinModelSource,
-                         StatisticalForceStrategy, AbsoluteForceConfig, AbsoluteForceStrategy)
+from .strategies import (StatisticalConfig, StatisticalForceStrategy, AbsoluteForceConfig,
+                         make_absolute, make_speed_bin_source, make_statistical)
 
 if TYPE_CHECKING:
     from klippy.configfile import ConfigWrapper
@@ -416,7 +416,7 @@ class FilamentForce:
         self._after_idle: bool = False
         self._unretract_remaining: float = 0.0
         self._jam_above_since: float | None = None
-        self._primary_absolute = AbsoluteForceStrategy(AbsoluteForceConfig(
+        self._primary_absolute = make_absolute(AbsoluteForceConfig(
             self.oh_shit_force, self.jam_dwell_s, self.window_max_sample_gap_s))
         self._primary_statistical: dict[int, StatisticalForceStrategy] = {}
         self._triggering: bool = False
@@ -929,8 +929,9 @@ class FilamentForce:
         if (strategy is None or strategy.source.book is not book
                 or strategy.source.pending is not self._restored_bins
                 or strategy.source.edges != self.speed_bin_edges):
-            strategy = StatisticalForceStrategy(
-                SpeedBinModelSource(book, self.speed_bin_edges, self._restored_bins, tool_key), config)
+            strategy = make_statistical(
+                make_speed_bin_source(book, self.speed_bin_edges, self._restored_bins, tool_key),
+                config, allow_learning=True)
             strategies[tool_key] = strategy
         strategy.config = config
         trip = strategy.observe_window(raw_g, context).trip

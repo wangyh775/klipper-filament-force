@@ -228,12 +228,92 @@ class StrategyRegistry:
         self.windows[name] = factory
 
 
+class ModelRegistry:
+    """Factory registry for read-only access adapters over the authoritative model.
+
+    New persistent model schemas must implement their own lifecycle; they
+    must not silently reuse the speed-bin JSON format.
+    """
+    def __init__(self) -> None:
+        self.factories: dict[str, Callable[[ToolForceBook, tuple[float, ...],
+                                          dict[tuple[int, int], int], int], ForceModelSource]] = {}
+
+    def register(self, name: str, factory: Callable[[ToolForceBook, tuple[float, ...],
+                  dict[tuple[int, int], int], int], ForceModelSource]) -> None:
+        if name in self.factories:
+            raise ValueError(f"duplicate model source: {name}")
+        self.factories[name] = factory
+
+
+def builtin_models() -> ModelRegistry:
+    registry = ModelRegistry()
+    registry.register("speed_bin", SpeedBinModelSource)
+    return registry
+
+
 def builtin_registry() -> StrategyRegistry:
     registry = StrategyRegistry()
     registry.register_sample("absolute_force", AbsoluteForceStrategy)
     registry.register_window("statistical_force", lambda source, config, learn:
                              StatisticalForceStrategy(source, config, allow_learning=learn))
     return registry
+
+
+# Shared factories, independent state for each call. No automatic import of
+# third-party code from printer.cfg.
+RUNTIME_STRATEGIES = builtin_registry()
+RUNTIME_MODELS = builtin_models()
+
+
+def make_absolute(config: AbsoluteForceConfig) -> AbsoluteForceStrategy:
+    strategy = RUNTIME_STRATEGIES.samples["absolute_force"](config)
+    if not isinstance(strategy, AbsoluteForceStrategy):
+        raise TypeError("mandatory absolute force strategy must preserve protection contract")
+    return strategy
+
+
+def make_speed_bin_source(book: ToolForceBook, edges: tuple[float, ...],
+                          pending: dict[tuple[int, int], int], tool: int) -> SpeedBinModelSource:
+    source = RUNTIME_MODELS.factories["speed_bin"](book, edges, pending, tool)
+    if not isinstance(source, SpeedBinModelSource):
+        raise TypeError("legacy learning requires a speed-bin source")
+    return source
+
+
+def make_statistical(source: SpeedBinModelSource, config: StatisticalConfig,
+                     *, allow_learning: bool) -> StatisticalForceStrategy:
+    strategy = RUNTIME_STRATEGIES.windows["statistical_force"](source, config, allow_learning)
+    if not isinstance(strategy, StatisticalForceStrategy):
+        raise TypeError("legacy learning requires the statistical strategy")
+    return strategy
+
+
+class WindowStrategyGroup:
+    """Conservative result fusion for independent window strategy objects.
+
+    Any confirmed anomaly wins (HIGH takes precedence over LOW); health
+    requires all participating strategies to provide trusted healthy results.
+    This group owns no model and cannot itself admit training data.
+    """
+    def __init__(self, strategies: tuple[WindowStrategy, ...]) -> None:
+        if not strategies:
+            raise ValueError("empty window strategy group")
+        self.strategies = strategies
+
+    def reset(self) -> None:
+        for strategy in self.strategies:
+            strategy.reset()
+
+    def observe_window(self, level: float, context: OperatingContext) -> WindowDecision:
+        results = [s.observe_window(level, context) for s in self.strategies]
+        trip = (AnomalyKind.HIGH if any(r.trip is AnomalyKind.HIGH for r in results)
+                else AnomalyKind.LOW if any(r.trip is AnomalyKind.LOW for r in results) else None)
+        kind = (AnomalyKind.HIGH if any(r.kind is AnomalyKind.HIGH for r in results)
+                else AnomalyKind.LOW if any(r.kind is AnomalyKind.LOW for r in results)
+                else AnomalyKind.NONE if all(r.kind is AnomalyKind.NONE for r in results) else None)
+        trusted = all(r.trusted for r in results)
+        return WindowDecision(trip, kind, trip is None and trusted
+                              and all(r.healthy for r in results), trusted)
 
 
 @dataclass

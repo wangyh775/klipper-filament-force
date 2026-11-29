@@ -76,3 +76,17 @@ dwell may only tighten the primary values. Feature extraction and model
 settings stay shared; same effective primary settings preserve fingerprints.
 The original calibration save operation uses the section where the force
 limit was specified. Native G1 distance and speed are independently configurable.
+
+
+## G — runtime factory wiring and conservative fusion
+
+Primary and diagnostic strategy instances now use the same runtime factory
+registries. Model registry entries create read-only source adapters, not
+independently persisted models. The original speed-bin learning and storage
+continue unchanged. Diagnostic window scoring uses WindowStrategyGroup:
+any confirmed HIGH/LOW wins, HIGH takes precedence, all strategies must
+provide trusted health before recovery. The only shipped active window
+strategy remains statistical_force. Arbitrary CFG-selected third-party
+algorithms and model-specific training/serialization/verification are
+not yet supported; new plugins must be integrated into those paths before
+automatic recovery can rely on them.
