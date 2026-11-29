@@ -12,7 +12,7 @@ Needs `[load_cell_probe]` or `[load_cell]` (Kalico or Klipper).
 
 ## Documentation
 
-[Configuration reference](docs/CONFIGURATION.md) · [Illustrated principles](docs/principles.md) · [Module architecture](docs/algorithm-boundaries.md) · [Diagnosis and recovery](docs/diagnostic-recovery.md) · [H validation](docs/H_VALIDATION.md)
+[First-stage jam detection algorithms and configuration](docs/JAM_DETECTION.md) · [Configuration reference](docs/CONFIGURATION.md) · [Illustrated principles](docs/principles.md) · [Module architecture](docs/algorithm-boundaries.md) · [Diagnosis and recovery](docs/diagnostic-recovery.md) · [H validation](docs/H_VALIDATION.md)
 
 Engineering handbook: [Installation](docs/INSTALL.md) · [User guide](docs/USER_GUIDE.md) · [Detailed algorithm](docs/ALGORITHM.md) · [Architecture handbook](docs/ARCHITECTURE.md) · [Recovery gates and diagrams](docs/RECOVERY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Acceptance](docs/TESTING.md) · [Event protocol](docs/events.md) · [Changelog](CHANGELOG.md)
 

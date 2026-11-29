@@ -2,6 +2,8 @@
 
 English | [简体中文](ALGORITHM.zh-CN.md) · [Home](../README.md)
 
+The two primary jam algorithms and distinct time-filter, E-window, model-history and confirmation structures are detailed in [First-stage jam detection algorithms and configuration](JAM_DETECTION.md).
+
 > Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
 
 ![Fig. 3. Synthetic force windows; the dashed levels are illustrative.](media/en/03-windows.svg)

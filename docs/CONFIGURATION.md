@@ -2,6 +2,8 @@
 
 [简体中文](CONFIGURATION.zh-CN.md) | English
 
+The two primary jam algorithms and distinct time-filter, E-window, model-history and confirmation structures are detailed in [First-stage jam detection algorithms and configuration](JAM_DETECTION.md).
+
 For the v0.2 framework integrated via PR #6/#7. Values below are source defaults, not universal safe settings. Options belong to `[filament_force]`; merge only needed settings into the existing machine CFG. `g` denotes calibrated gram-force equivalent readings, not newtons. E speed is filament feed speed. Do not overwrite the machine CFG or duplicate SAVE_CONFIG keys.
 
 ## Connection and signal

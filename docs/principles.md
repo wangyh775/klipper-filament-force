@@ -2,6 +2,8 @@
 
 [简体中文](principles.zh-CN.md) | English
 
+The two primary jam algorithms and distinct time-filter, E-window, model-history and confirmation structures are detailed in [First-stage jam detection algorithms and configuration](JAM_DETECTION.md).
+
 This guide describes implemented v0.2 candidate algorithms, not future features. All diagrams are schematic; the curve is synthetic. Host protection is not a substitute for hardware interlocks.
 
 ## 1. Architecture

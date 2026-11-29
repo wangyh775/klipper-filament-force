@@ -6,7 +6,7 @@
 
 ## 文档导航
 
-[完整配置参考](docs/CONFIGURATION.zh-CN.md) · [图解原理](docs/principles.zh-CN.md) · [模块架构](docs/algorithm-boundaries.zh-CN.md) · [诊断恢复](docs/diagnostic-recovery.zh-CN.md) · [H validation](docs/H_VALIDATION.md)
+[首次堵头检测算法与配置](docs/JAM_DETECTION.zh-CN.md) · [完整配置参考](docs/CONFIGURATION.zh-CN.md) · [图解原理](docs/principles.zh-CN.md) · [模块架构](docs/algorithm-boundaries.zh-CN.md) · [诊断恢复](docs/diagnostic-recovery.zh-CN.md) · [H validation](docs/H_VALIDATION.md)
 
 工程手册：[安装](docs/INSTALL.zh-CN.md) · [用户手册](docs/USER_GUIDE.zh-CN.md) · [算法详解](docs/ALGORITHM.zh-CN.md) · [架构手册](docs/ARCHITECTURE.zh-CN.md) · [恢复门控与图集](docs/RECOVERY.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [验收](docs/TESTING.zh-CN.md) · [事件协议](docs/events.zh-CN.md) · [更新记录](CHANGELOG.md)
 
