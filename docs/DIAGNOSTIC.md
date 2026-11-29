@@ -1,6 +1,6 @@
 # Free-air fault diagnosis
 
-English | [简体中文](DIAGNOSTIC.zh-CN.md) · [Home](../README.md)
+English | [简体中文](DIAGNOSTIC.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
 
 > Current v0.2 implementation. Diagrams are schematic; hardware qualification is outstanding.
 

@@ -37,18 +37,18 @@ Runs inside Klippy, with no MCU rebuild or external monitoring service required.
 
 ![01 System architecture — inputs, detection, fault handling and interfaces](docs/media/en/01-system.svg)
 
-The hard-force and statistical detection paths converge on a shared fault lifecycle; event forwarding is observational and independent of local protection. See [architecture and module boundaries](docs/ARCHITECTURE.md).
+The hard-force and statistical detection paths converge on a shared fault lifecycle; event forwarding is observational and independent of local protection. See [system architecture](docs/ARCHITECTURE.md).
 
 ## Documentation
 
 <table>
   <tr>
     <td width="50%" valign="top"><p><strong>Installation &amp; operation</strong></p><ul><li><a href="docs/INSTALL.md">Installation &amp; upgrades</a></li><li><a href="docs/CONFIGURATION.md">Configuration reference</a></li><li><a href="docs/USER_GUIDE.md">Operations &amp; commands</a></li><li><a href="docs/TROUBLESHOOTING.md">Troubleshooting</a></li></ul></td>
-    <td width="50%" valign="top"><p><strong>Detection algorithms</strong></p><ul><li><a href="docs/FORCE_MODEL.md">Force model &amp; learning</a></li><li><a href="docs/JAM_DETECTION.md">First-stage jam detection</a></li><li><a href="docs/RUNOUT_DETECTION.md">Runout detection</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>Detection algorithms</strong></p><ul><li><a href="docs/ALGORITHM.md"><strong>Complete algorithm</strong></a></li><li><a href="docs/FORCE_MODEL.md">Force model &amp; learning</a></li><li><a href="docs/JAM_DETECTION.md">First-stage jam detection</a></li><li><a href="docs/RUNOUT_DETECTION.md">Runout detection</a></li></ul></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><p><strong>Diagnosis &amp; recovery</strong></p><ul><li><a href="docs/DIAGNOSTIC.md">Free-air diagnosis</a></li><li><a href="docs/RECOVERY.md">Fault recovery &amp; first-layer Z</a></li><li><a href="docs/PROTECTION.md">Independent protection</a></li></ul></td>
-    <td width="50%" valign="top"><p><strong>Development &amp; integration</strong></p><ul><li><a href="docs/ARCHITECTURE.md">Architecture &amp; modules</a></li><li><a href="docs/EVENTS.md">Event protocol &amp; integration</a></li><li><a href="docs/TESTING.md">Testing &amp; hardware acceptance</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>Development &amp; integration</strong></p><ul><li><a href="docs/ARCHITECTURE.md">System architecture</a></li><li><a href="docs/EVENTS.md">Event protocol &amp; integration</a></li><li><a href="docs/TESTING.md">Testing &amp; hardware acceptance</a></li></ul></td>
   </tr>
 </table>
 

@@ -1,6 +1,6 @@
 # First-stage jam detection algorithms
 
-English | [简体中文](JAM_DETECTION.zh-CN.md) · [Home](../README.md)
+English | [简体中文](JAM_DETECTION.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
 
 > Source baseline: main 8a13bc04. This document describes implemented behavior, not proposed changes. All diagrams and numeric force examples are synthetic. Defaults are not machine safety recommendations.
 

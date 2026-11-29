@@ -1,6 +1,6 @@
 # 浮空二次诊断
 
-简体中文 | [English](DIAGNOSTIC.md) · [首页](../README.zh-CN.md)
+简体中文 | [English](DIAGNOSTIC.md) · [首页](../README.zh-CN.md) · [完整算法原理](ALGORITHM.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
 
 > 当前 v0.2 实现；配图均为示意，实机验收仍待完成。
 

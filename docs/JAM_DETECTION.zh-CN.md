@@ -1,6 +1,6 @@
 # 首次堵头检测算法与配置
 
-简体中文 | [English](JAM_DETECTION.md) · [首页](../README.zh-CN.md)
+简体中文 | [English](JAM_DETECTION.md) · [首页](../README.zh-CN.md) · [完整算法原理](ALGORITHM.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
 
 > 源码基准：main 8a13bc04。本文描述已实现行为，不是未来方案。图与受力数值示例均为合成示意；默认参数不等于设备安全推荐值。
 

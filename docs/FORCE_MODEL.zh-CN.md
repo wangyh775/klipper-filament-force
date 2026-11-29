@@ -1,6 +1,6 @@
 # 挤出力模型与自适应学习
 
-简体中文 | [English](FORCE_MODEL.md) · [首页](../README.zh-CN.md)
+简体中文 | [English](FORCE_MODEL.md) · [首页](../README.zh-CN.md) · [完整算法原理](ALGORITHM.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
 
 > 当前 v0.2；配图为示意，实机验收待完成。
 

@@ -37,18 +37,18 @@
 
 ![01 系统总体架构图：输入、检测、故障处理与外部接口](docs/media/zh-CN/01-system.svg)
 
-绝对力与统计检测路径汇入统一故障生命周期；事件转发独立于本地保护。 详见 [系统架构与模块职责](docs/ARCHITECTURE.zh-CN.md)。
+绝对力与统计检测路径汇入统一故障生命周期；事件转发独立于本地保护。 详见 [系统架构](docs/ARCHITECTURE.zh-CN.md)。
 
 ## 文档导航
 
 <table>
   <tr>
     <td width="50%" valign="top"><p><strong>安装与使用</strong></p><ul><li><a href="docs/INSTALL.zh-CN.md">安装与升级</a></li><li><a href="docs/CONFIGURATION.zh-CN.md">配置参数手册</a></li><li><a href="docs/USER_GUIDE.zh-CN.md">用户操作与命令</a></li><li><a href="docs/TROUBLESHOOTING.zh-CN.md">故障排查</a></li></ul></td>
-    <td width="50%" valign="top"><p><strong>检测算法</strong></p><ul><li><a href="docs/FORCE_MODEL.zh-CN.md">挤出力模型与学习</a></li><li><a href="docs/JAM_DETECTION.zh-CN.md">首次堵头检测</a></li><li><a href="docs/RUNOUT_DETECTION.zh-CN.md">断料检测</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>检测算法</strong></p><ul><li><a href="docs/ALGORITHM.zh-CN.md"><strong>完整算法原理</strong></a></li><li><a href="docs/FORCE_MODEL.zh-CN.md">挤出力模型与学习</a></li><li><a href="docs/JAM_DETECTION.zh-CN.md">首次堵头检测</a></li><li><a href="docs/RUNOUT_DETECTION.zh-CN.md">断料检测</a></li></ul></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><p><strong>诊断与恢复</strong></p><ul><li><a href="docs/DIAGNOSTIC.zh-CN.md">浮空二次诊断</a></li><li><a href="docs/RECOVERY.zh-CN.md">故障恢复与首层补偿</a></li><li><a href="docs/PROTECTION.zh-CN.md">独立安全保护</a></li></ul></td>
-    <td width="50%" valign="top"><p><strong>开发与集成</strong></p><ul><li><a href="docs/ARCHITECTURE.zh-CN.md">系统架构与模块职责</a></li><li><a href="docs/EVENTS.zh-CN.md">事件协议与外部接口</a></li><li><a href="docs/TESTING.zh-CN.md">测试与实机验收</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>开发与集成</strong></p><ul><li><a href="docs/ARCHITECTURE.zh-CN.md">系统架构</a></li><li><a href="docs/EVENTS.zh-CN.md">事件协议与外部接口</a></li><li><a href="docs/TESTING.zh-CN.md">测试与实机验收</a></li></ul></td>
   </tr>
 </table>
 

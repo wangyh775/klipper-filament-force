@@ -14,9 +14,9 @@ Absolute force advances on eligible raw samples, statistics on completed forward
 
 ## 2. Inputs and stationary baseline
 
-Inputs: calibrated force $1$, MCU sample timestamp $1$, host monotonic time $1$, commanded past extruder position $1$, tool and job context. Code units g are mass-equivalent gram-force (gf), not raw ADC counts. E is commanded filament travel, not XY travel or measured melt flow.
+Inputs: calibrated force $F_i$, MCU sample timestamp $t_i$, host monotonic time $u_j$, commanded past extruder position $E_j$, tool and job context. Code units g are mass-equivalent gram-force (gf), not raw ADC counts. E is commanded filament travel, not XY travel or measured melt flow.
 
-Samples must be finite and strictly time-increasing. When estimated MCU print time is available, its difference from sample time must lie within $1$ s (default maximum age 1 s). Host delivery age uses the host clock, not direct subtraction of MCU time.
+Samples must be finite and strictly time-increasing. When estimated MCU print time is available, its difference from sample time must lie within $[-0.1,\text{sample\_max\_age\_s}]$ s (default maximum age 1 s). Host delivery age uses the host clock, not direct subtraction of MCU time.
 
 Normal monitoring obtains an idle-confirmed baseline before the first valid forward E after arming. At least 5 samples, default duration 0.15 s, span at most 100 gf and adjacent gap at most 0.1 s are required:
 
@@ -28,7 +28,7 @@ Lock the baseline; do not retare with extrusion load. No invented zero reference
 
 $$A_i=|F_i-F_0|,\qquad A_i\ge F_{\max}$$
 
-With eligible monitoring, locked baseline, prior valid forward E and no pending fault, the first qualifying over-limit sample starts dwell. Trip JAM when $1$. Below-limit, ineligible observations or excess sample gaps interrupt evidence. Default $1$ gf, $1$ s, gap 0.05 s. Qualify physical sensor/drive/hotend capacity first.
+With eligible monitoring, locked baseline, prior valid forward E and no pending fault, the first qualifying over-limit sample starts dwell. Trip JAM when $t_i-t_a\ge T_d$. Below-limit, ineligible observations or excess sample gaps interrupt evidence. Default $F_{\max}=4000$ gf, $T_d=0.15$ s, gap 0.05 s. Qualify physical sensor/drive/hotend capacity first.
 
 This path uses raw force, not the moving mean, a completed E window or mature model. After prior forward E it need not coincide with positive instantaneous E. Special calibration, presence check, suppression and diagnosis have separate gates. Disabling statistical HIGH does not disable hard force. The hard source requests a host pause, not a real-time hardware stop.
 
@@ -36,7 +36,7 @@ This path uses raw force, not the moving mean, a completed E window or mature mo
 
 ### 4.1 Effective E
 
-Default past-E polling is 250 ms. Define $1$, $1$ and outstanding retract debt $1$:
+Default past-E polling is 250 ms. Define $\Delta E_j=E_j-E_{j-1}$, $\Delta u_j=\max(u_j-u_{j-1},10^{-6})$ and outstanding retract debt $q$:
 
 $$
 (\Delta E_j^+,q_j)=
@@ -46,7 +46,7 @@ $$
 \end{cases}
 $$
 
-Retraction resets the partial window; matching unretraction is excluded. Effective $1$ below 0.5 mm/s is idle. Idle longer than 0.3 s clears a partial window. Only the first completed post-idle window shorter than 1.5 s is skipped for statistical learning/scoring; continuous extrusion is not skipped merely for short duration.
+Retraction resets the partial window; matching unretraction is excluded. Effective $v_j=\Delta E_j^+/\Delta u_j$ below 0.5 mm/s is idle. Idle longer than 0.3 s clears a partial window. Only the first completed post-idle window shorter than 1.5 s is skipped for statistical learning/scoring; continuous extrusion is not skipped merely for short duration.
 
 ### 4.2 Distinct windows
 
@@ -56,7 +56,7 @@ Within the active E window, trailing sample-time mean:
 
 $$R_i=\frac{1}{n_i}\sum_{t_i-T_r\le t_j\le t_i}F_j,\qquad T_r=0.05\ \mathrm{s}$$
 
-The filter buffer resets with the E window. Completion at $1$ mm yields
+The filter buffer resets with the E window. Completion at $L_E=7$ mm yields
 
 $$S_k=\sum_{j\in k}\Delta E_j^+\ge L_E$$
 
@@ -64,7 +64,7 @@ $$x_k=\frac{1}{N_k}\sum_{i\in k}|R_i-F_0|,\qquad \bar v_k=\frac{\sum_{j\in k}v_j
 
 Adjacent E windows do not overlap; overshoot is discarded. Velocity is distance-weighted commanded E speed. Boundaries are host-polled, not exact synchronized melt-flow measurements.
 
-Quality: $1$, maximum sample gap at most 0.05 s, and sample span plus poll interval plus maximum sample age at least measured E-window duration. Invalid windows clear anomaly, recovery and restored-reference evidence; consecutive invalid windows reaching confirmation count request protection. Empty windows do not emit features. Skipped/invalid is not healthy evidence.
+Quality: $N_k\ge5$, maximum sample gap at most 0.05 s, and sample span plus poll interval plus maximum sample age at least measured E-window duration. Invalid windows clear anomaly, recovery and restored-reference evidence; consecutive invalid windows reaching confirmation count request protection. Empty windows do not emit features. Skipped/invalid is not healthy evidence.
 
 | Structure | Default | Purpose |
 |---|---|---|
@@ -75,23 +75,23 @@ Quality: $1$, maximum sample gap at most 0.05 s, and sample span plus poll inter
 
 ## 5. Adaptive force model
 
-Separate books per tool. Assign $1$ to hard speed bins with edges 1, 2, 4, 7 mm/s (five bins); no interpolation. Each bin keeps up to 16 admitted features, mature by count at 5. Each tool also has a global history for LOW, not a cross-speed jam upper bound.
+Separate books per tool. Assign $\bar v_k$ to hard speed bins with edges 1, 2, 4, 7 mm/s (five bins); no interpolation. Each bin keeps up to 16 admitted features, mature by count at 5. Each tool also has a global history for LOW, not a cross-speed jam upper bound.
 
 ![Speed bins and reference](media/en/04-bins.svg)
 
-For any history $1$,
+For any history $\mathcal H=(x_1,\ldots,x_m)$,
 
 $$\mu=\frac1m\sum_{j=1}^{m}x_j,\qquad \sigma=\sqrt{\frac1m\sum_{j=1}^{m}(x_j-\mu)^2}$$
 
 Population standard deviation; statistical mapping, not a constitutive melt model. Count maturity is neither convergence nor proof of healthy training data.
 
-**Admission and order:** score pre-update mature speed/global references. A mature speed bin must be NONE and a mature global reference must not be LOW, otherwise freeze both histories. A mature individual history admits only its own NONE with $1$; immature histories admit subject to gates. Update the speed bin, score HIGH using its post-update statistics, then score LOW against pre-update global statistics and admit global data. A newly mature speed bin can score in the current observation; the global immature branch learns without a LOW trip.
+**Admission and order:** score pre-update mature speed/global references. A mature speed bin must be NONE and a mature global reference must not be LOW, otherwise freeze both histories. A mature individual history admits only its own NONE with $x_k\ge0.9\mu$; immature histories admit subject to gates. Update the speed bin, score HIGH using its post-update statistics, then score LOW against pre-update global statistics and admit global data. A newly mature speed bin can score in the current observation; the global immature branch learns without a LOW trip.
 
 **Restart validation:** persist models with profile and configuration fingerprint. Restored mature references remain pending; tolerance is
 
 $$\varepsilon=\max(3\sigma,\delta,0.15\mu)$$
 
-Speed reference requires NONE and $1$. Global reference prefers consistency with a mature speed bin, otherwise its own tolerance, and must not be LOW. Freeze learning while relevant references are pending; three consecutive all-relevant matches without a trip validate each reference. Persistent mismatch reaching confirmation count can conservatively JAM; ordinary HIGH/LOW trips take precedence. A model_validation fault is not auto-recoverable; persistent mismatch protection can trip even with statistical HIGH disabled.
+Speed reference requires NONE and $|x_k-\mu|\le\varepsilon$. Global reference prefers consistency with a mature speed bin, otherwise its own tolerance, and must not be LOW. Freeze learning while relevant references are pending; three consecutive all-relevant matches without a trip validate each reference. Persistent mismatch reaching confirmation count can conservatively JAM; ordinary HIGH/LOW trips take precedence. A model_validation fault is not auto-recoverable; persistent mismatch protection can trip even with statistical HIGH disabled.
 
 Detached snapshots and atomic JSON persistence preserve compatible references; missing/incompatible/immature references learn under normal gates. Change and qualify profile for material, nozzle, temperature, PA, mounting or calibration changes. Do not RESET an unresolved fault. See [force model](FORCE_MODEL.md).
 
@@ -103,7 +103,7 @@ $$\sigma_{\mathrm{eff}}=\max(\sigma,\delta,0.08|\mu|),\qquad H=\mu+\max(k_\sigma
 
 $$D=\min(r\mu,D_{\max}),\qquad z=\frac{x_k-\mu}{\sigma_{\mathrm{eff}}}$$
 
-Defaults: $1$, $1$ gf, $1$, $1$ gf. LOW is disabled below the mean floor. The general scoring routine checks LOW first:
+Defaults: $k_\sigma=4$, $\delta=15$ gf, $r=0.35$, $D_{\max}=80$ gf. LOW is disabled below the mean floor. The general scoring routine checks LOW first:
 
 $$
 c(x_k)=
@@ -148,7 +148,7 @@ A default 250 ms independent watchdog checks actual printing: stale stream (2 s)
 
 Telemetry is best effort, not an action or clearance acknowledgement. A manual module pause does not fabricate JAM; native pauses are not claimed.
 
-The active presence command is separate: with post-retract force $1$, deretract peak $1$ and final $1$,
+The active presence command is separate: with post-retract force $F_1$, deretract peak $F_p$ and final $F_2$,
 
 $$\max(|F_p-F_1|,|F_2-F_1|)\ge F_{\mathrm{spike}}$$
 
@@ -160,31 +160,31 @@ After acknowledged JAM pause, execute preparation; the default does not move or 
 
 ![Free-air physical interpretation](media/en/06-free-air.svg)
 
-With diagnosis speed $1$ and minimum pulse length $1$,
+With diagnosis speed $v_d$ and minimum pulse length $l_{\min}$,
 
 $$l_d=\max(l_{\min},0.5v_d),\qquad T_p=l_d/v_d$$
 
-Default 3 mm/s, 0.5 mm minimum, 3 pulses; actual 1.5 mm each and nominal 0.5 s. Optional matching is bounded by configured speed. Stationary 0.8 s median baseline $1$ requires complete coverage and stable span (default 30 gf).
+Default 3 mm/s, 0.5 mm minimum, 3 pulses; actual 1.5 mm each and nominal 0.5 s. Optional matching is bounded by configured speed. Stationary 0.8 s median baseline $F_{\mathrm{idle}}$ requires complete coverage and stable span (default 30 gf).
 
 ![Pulse timing](media/en/07-pulses.svg)
 
-For nominal pulse interval $1$, middle 60% sample set $1$ supplies the mean; all captured samples are checked for peak limit:
+For nominal pulse interval $[a_j,b_j]$, middle 60% sample set $\mathcal I_j$ supplies the mean; all captured samples are checked for peak limit:
 
 $$m_j=\frac1{|\mathcal I_j|}\sum_{i\in\mathcal I_j}|F_i-F_{\mathrm{idle}}|,\qquad p_j=\max_{\mathrm{captured}}|F_i-F_{\mathrm{idle}}|$$
 
 Full interval and middle interval each need at least 5 points, finite increasing timestamps, bounded adjacent and edge gaps (default 0.05 s); middle also spans the first/last quarter regions. Middle coverage alone is insufficient. Actual motion is planner-dependent.
 
-Cap $1$. Captured force at/above cap after baseline established takes precedence, stops later pulses, and requests host shutdown by default.
+Cap $F_{\mathrm{cap}}=\min(\text{diagnostic\_force\_limit},F_{\max})>0$. Captured force at/above cap after baseline established takes precedence, stops later pulses, and requests host shutdown by default.
 
-Prefer mature usable diagnosis-bin reference: finite $1$. Set $1$, $1$, requiring $1$. Do not clamp HIGH into a safe band. Fallback manual bounds classify only, never authorize automatic recovery.
+Prefer mature usable diagnosis-bin reference: finite $\mu>\delta>0,\sigma\ge0,k_\sigma>0$. Set $L_d=\max(\delta,D)$, $U_d=H$, requiring $0<L_d<U_d<F_{\mathrm{cap}}$. Do not clamp HIGH into a safe band. Fallback manual bounds classify only, never authorize automatic recovery.
 
 | Result (priority order) | Condition | Action |
 |---|---|---|
 | force_limit | Captured cap hit | Stop further pulses; default shutdown request |
 | inconclusive | Missing pulses, invalid bounds/coverage | Remain paused |
-| restriction_suspected | All $1$ | Confirmed-jam action; remain paused |
-| low_force | All $1$ | Remain paused |
-| flow_compatible | All $1$ | Await eligibility |
+| restriction_suspected | All $m_j>U_d$ | Confirmed-jam action; remain paused |
+| low_force | All $m_j<L_d$ | Remain paused |
+| flow_compatible | All $L_d\le m_j\le U_d$ | Await eligibility |
 | inconclusive | Other mixed results | Remain paused |
 
 Compatibility is not proof of flow. Model-matched eligibility requires trusted diagnosis/incident references and positive incident speed. Diagnosis at least incident speed can cross trusted bins; slower speed requires same bin and at least 80% incident speed. Short pulses and print-window statistics are not equivalent; qualify this engineering assumption. No independent free-air model learning.
@@ -205,7 +205,7 @@ Default at most 3 adjustments and 10 s cooldown. Verify positive direction incre
 
 After automatic acknowledgement enter dedicated verification with learning frozen. Continue eligible E windows scored against trusted speed-bin reference; mature global LOW overrides the classification when detected. Missing/pending reference or invalid quality clears evidence; short windows skip. NONE increments healthy and clears bad; either HIGH or LOW increments bad and clears healthy. Nonpositive or over-30 s interval clears evidence. Layer 1 needs 2 consecutive NONE, ordinary 3. Independent timeout defaults to 60 s, even without completed windows. Hard force and watchdog remain active.
 
-At the bad-count threshold (default 3), only current HIGH with budget can retry. Layer 1 additionally requires same speed bin, speed within ±20% of incident speed, prior $1$, and
+At the bad-count threshold (default 3), only current HIGH with budget can retry. Layer 1 additionally requires same speed bin, speed within ±20% of incident speed, prior $z_{\mathrm{before}}>0$, and
 
 $$z_{\mathrm{after}}\le (1-\eta)z_{\mathrm{before}},\qquad \eta=0.15$$
 

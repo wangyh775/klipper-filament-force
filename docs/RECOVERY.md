@@ -1,6 +1,6 @@
 # Fault pause, recovery and first-layer Z
 
-English | [简体中文](RECOVERY.zh-CN.md) · [Home](../README.md)
+English | [简体中文](RECOVERY.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
 
 > Current v0.2 implementation. Diagrams are schematic; hardware qualification is outstanding.
 

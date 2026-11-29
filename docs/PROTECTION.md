@@ -1,6 +1,6 @@
 # Independent safety protection
 
-English | [简体中文](PROTECTION.zh-CN.md) · [Home](../README.md)
+English | [简体中文](PROTECTION.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
 
 > Current v0.2; diagrams are schematic, hardware qualification outstanding.
 
