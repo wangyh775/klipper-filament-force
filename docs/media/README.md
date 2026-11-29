@@ -1,5 +1,5 @@
-# Figure sources / 绘图源文件
+# SVG figure sources / SVG 矢量源图
 
-The editable SVG XML files in en/ and zh-CN/ are the source of truth. White backgrounds, serif font fallback, orthogonal connectors, blue data/control, green healthy, amber caution, red fault. Charts are synthetic illustrations, not experimental results. Edit paired files together; keep accessible aria-label and figure numbering. No font files embedded.
+All figures and the project mark are SVG XML, not embedded bitmap wrappers. Paired English and Chinese figures use en/ and zh-CN/. Use white backgrounds, orthogonal connectors, Times New Roman / SimSun / serif fallback, blue data/control, green healthy/model storage, amber fault/caution. All curves are synthetic illustrations, not measured data. Update paired figures together.
 
-SVG 本身即矢量源文件，修改时同步中英版本。曲线均为示意，不是实验数据。
+全部插图及标识采用原生 SVG XML，无位图封装；中英文配图同步维护。白底、正交连线、宋体/Times New Roman 回退，蓝色数据与控制、绿色健康与存储、琥珀色故障及警示。曲线为合成示意，非实测。
