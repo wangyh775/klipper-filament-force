@@ -537,3 +537,22 @@ def test_explicit_fault_pause_does_not_fabricate_jam(monitor: FilamentForce, gco
     assert monitor._pause_context.owned
     assert publish.call_args.args == ("pause",)
     assert publish.call_count == 1
+
+
+def test_g_old_protection_callback_does_not_clear_new_ticket(monitor: FilamentForce, gcode: Mock) -> None:
+    from filament_force.protection_controller import queue_protection, clear_protection_queue
+
+    monitor.enabled = True
+    monitor._protection_queued = False
+    monitor._diag_generation = 1
+    reactor = cast(Mock, monitor.reactor)
+    assert queue_protection(monitor, 1., "load cell stream stale")
+    old = reactor.register_callback.call_args.args[0]
+    clear_protection_queue(monitor)
+    monitor._diag_generation = 2
+    assert queue_protection(monitor, 2., "force baseline unavailable")
+    old(2.1)
+    assert monitor._protection_queued
+    assert monitor._protection_generation == 2
+    assert monitor._protection_queued_at == 2.
+    gcode.run_script_from_command.assert_not_called()

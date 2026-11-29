@@ -38,6 +38,26 @@ def _unlock_baseline(self: FilamentForce) -> None:
     self._live_e_at = None
 
 
+def queue_protection(self: FilamentForce, eventtime: float, reason: str) -> bool:
+    """One queued stop per generation; keep escalation ownership with its callback."""
+    if self._protection_queued:
+        return False
+    self._protection_queued = True
+    self._protection_queued_at = eventtime
+    self._protection_escalated = False
+    generation = self._diag_generation
+    self._protection_generation = generation
+    self.reactor.register_callback(lambda _t: self._stop_unprotected(generation, reason))
+    return True
+
+
+def clear_protection_queue(self: FilamentForce) -> None:
+    self._protection_queued = False
+    self._protection_queued_at = None
+    self._protection_generation = None
+    self._protection_escalated = False
+
+
 def _protection_watchdog(self: FilamentForce, eventtime: float) -> float:
     # Independent of E-window completion and the sample callback.
     next_time = eventtime + 0.25
@@ -65,13 +85,8 @@ def _protection_watchdog(self: FilamentForce, eventtime: float) -> float:
     elif (not self._force_ref_locked and self._baseline_wait_since is not None
           and eventtime - self._baseline_wait_since >= self.baseline_timeout_s):
         reason = "force baseline unavailable"
-    if reason and not self._protection_queued:
-        self._protection_queued = True
-        self._protection_queued_at = eventtime
-        self._protection_escalated = False
-        generation = self._diag_generation
-        self.reactor.register_callback(
-            lambda _t: self._stop_unprotected(generation, reason))
+    if reason and queue_protection(self, eventtime, reason):
+        pass
     elif (self._protection_queued and self._protection_queued_at is not None
           and eventtime - self._protection_queued_at >= self.sensor_timeout_s
           and not self._protection_escalated):
@@ -123,8 +138,11 @@ def _stop_unprotected(self: FilamentForce, generation: int, reason: str) -> None
             self.gcode.respond_info("filament_force protection: " + reason)
             self._ensure_fault_pause(reason)
     finally:
-        self._protection_queued = False
-        self._protection_queued_at = None
+        # A reset can release this ticket while its callback waits on the
+        # G-code mutex. Never clear a later job's pending protection.
+        owner = getattr(self, "_protection_generation", None)
+        if owner is None or owner == generation:
+            clear_protection_queue(self)
 
 
 def _queue_diagnostic_shutdown(self: FilamentForce, diagnostic: FreeAirDiagnostic) -> None:
@@ -192,13 +210,8 @@ def qualify_window(self: FilamentForce, completed: WindowLevel, eventtime: float
         for pending in self._restored_bins:
             if pending[0] == key:
                 self._restored_bins[pending] = 0
-        if self._invalid_windows >= self.confirm_windows and not self._protection_queued:
-            self._protection_queued = True
-            self._protection_queued_at = eventtime
-            self._protection_escalated = False
-            generation = self._diag_generation
-            self.reactor.register_callback(lambda _t: self._stop_unprotected(
-                generation, "force window quality invalid"))
+        if self._invalid_windows >= self.confirm_windows:
+            queue_protection(self, eventtime, "force window quality invalid")
         return False
     self._invalid_windows = 0
     return True

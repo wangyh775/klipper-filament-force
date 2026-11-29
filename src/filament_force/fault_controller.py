@@ -11,6 +11,7 @@ from .free_air import FreeAirDiagnostic
 from .pause import MonitorTemplate
 from .pause_context import PauseContext
 from .recovery import Recovery, RecoveryState
+from .protection_controller import clear_protection_queue
 from .runtime_contract import JAM_ACTION as _JAM_ACTION, CONFIRMED_JAM_ACTION as _CONFIRMED_JAM_ACTION, PAUSE_ACTION as _PAUSE_ACTION, RESUME_ACTION as _RESUME_ACTION
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ def _handle_job_reset(self: FilamentForce, *args: object) -> None:
     self._diag_generation += 1
     self._incident_state.end()
     self._watchdog_started = None
-    self._protection_queued_at = None
+    clear_protection_queue(self)
     self._protection_fault = ""
     self._recovery = Recovery()
     self._incident_id = None

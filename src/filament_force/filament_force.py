@@ -243,6 +243,7 @@ class FilamentForce:
         self._baseline_wait_since: float | None = None
         self._watchdog_started: float | None = None
         self._protection_queued = False
+        self._protection_generation: int | None = None
         self._protection_queued_at: float | None = None
         self._protection_escalated = False
         self._protection_fault = ""
