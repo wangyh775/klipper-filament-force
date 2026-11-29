@@ -34,7 +34,7 @@ flowchart TD
 
 测量力包含预紧、挤出阻力、惯性、接触及振动。建立静止基准力 F0 后，对正向 E 距离窗口内 n 个滑动均值样本计算：
 
-$$L=\\frac{1}{n}\\sum_{i=1}^{n}|\\bar F_i-F_0|$$
+$$L=\frac{1}{n}\sum_{i=1}^{n}|\bar F_i-F_0|$$
 
 排除回抽及等量复进；长时间空闲清除未完成窗口。样本数、时间覆盖及间隔必须合格。空闲后首个短窗口跳过评分和学习。未实现独立层数、转角或加减速门控。
 
@@ -42,11 +42,11 @@ $$L=\\frac{1}{n}\\sum_{i=1}^{n}|\\bar F_i-F_0|$$
 
 按工具和 E 速度分组（默认边界 1、2、4、7 mm/s）。各参考最多 16 个滚动窗口，5 个即成熟。全局参考负责 LOW；组间不插值。均值及总体标准差：
 
-$$\\mu=\\frac{1}{N}\\sum_j L_j,\\qquad \\sigma=\\sqrt{\\frac{1}{N}\\sum_j(L_j-\\mu)^2}$$
+$$\mu=\frac{1}{N}\sum_j L_j,\qquad \sigma=\sqrt{\frac{1}{N}\sum_j(L_j-\mu)^2}$$
 
-$$\\sigma_{eff}=\\max(\\sigma,\\delta,0.08|\\mu|)$$
+$$\sigma_{eff}=\max(\sigma,\delta,0.08|\mu|)$$
 
-$$H=\\mu+\\max(k\\sigma_{eff},0.5\\delta),\\quad D=\\min(r\\mu,D_{max})$$
+$$H=\mu+\max(k\sigma_{eff},0.5\delta),\quad D=\min(r\mu,D_{max})$$
 
 k 为 high_sigma，δ 为 min_delta_g，r 为 drop_ratio，Dmax 为 runout_max_level_g。HIGH：速度组 L > H；LOW：全局 L ≤ D 且 μ ≥ δ。默认连续三个有效异常窗口确认。独立硬力保护判断满足工况门控的瞬时绝对基准差及持续时间（默认 0.15 s），采样间断清除持续时间证据。
 

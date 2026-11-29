@@ -248,13 +248,7 @@ FILAMENT_FORCE_SUPPRESS_END
 
 ## Resume
 
-If your `RESUME` wrapper does extra work:
-
-```gcode
-{% if printer.filament_force.pending_recheck|int == 1 %}
-    FILAMENT_FORCE_RESUME
-{% endif %}
-```
+Use `FILAMENT_FORCE_RESUME` for acknowledged module-owned fault pauses after resolving the cause. Use native RESUME for ordinary pauses. The optional `FILAMENT_FORCE_RESUME_ACTION` or existing `resume_gcode` must call the underlying native recovery path, not the lifecycle command itself. Do not route native RESUME back into FILAMENT_FORCE_RESUME if the default action calls it; this creates recursion. See [pause/resume interface](docs/pause-resume.md).
 
 ## Experimental first-layer Z correction (opt-in)
 

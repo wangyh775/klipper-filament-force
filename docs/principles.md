@@ -34,7 +34,7 @@ Pure algorithms are independent; execution controllers still share a Klippy host
 
 Measured force includes preload, extrusion resistance, inertia, contact and vibration. With stationary reference F0, moving mean force and n samples in a forward-E distance window, the statistic is:
 
-$$L=\\frac{1}{n}\\sum_{i=1}^{n}|\\bar F_i-F_0|$$
+$$L=\frac{1}{n}\sum_{i=1}^{n}|\bar F_i-F_0|$$
 
 Retract and matching unretract are excluded; long idle clears partial windows. Sample count, coverage and gap must qualify. Short first windows after idle skip scoring and learning. No independent layer, corner or acceleration learning gate exists.
 
@@ -42,11 +42,11 @@ Retract and matching unretract are excluded; long idle clears partial windows. S
 
 Assign by tool and E speed (default boundaries 1, 2, 4, 7 mm/s). Each rolling reference stores up to 16 windows, mature at 5. Global reference handles LOW; no interpolation between speed bins. Population mean and standard deviation:
 
-$$\\mu=\\frac{1}{N}\\sum_j L_j,\\qquad \\sigma=\\sqrt{\\frac{1}{N}\\sum_j(L_j-\\mu)^2}$$
+$$\mu=\frac{1}{N}\sum_j L_j,\qquad \sigma=\sqrt{\frac{1}{N}\sum_j(L_j-\mu)^2}$$
 
-$$\\sigma_{eff}=\\max(\\sigma,\\delta,0.08|\\mu|)$$
+$$\sigma_{eff}=\max(\sigma,\delta,0.08|\mu|)$$
 
-$$H=\\mu+\\max(k\\sigma_{eff},0.5\\delta),\\quad D=\\min(r\\mu,D_{max})$$
+$$H=\mu+\max(k\sigma_{eff},0.5\delta),\quad D=\min(r\mu,D_{max})$$
 
 k = high_sigma, δ = min_delta_g, r = drop_ratio, Dmax = runout_max_level_g. HIGH: speed-bin L > H. LOW: global L ≤ D with μ ≥ δ. Three eligible consecutive abnormal windows confirm by default. Hard-force protection independently evaluates instantaneous absolute baseline difference with eligible dwell (default 0.15 s); sample gaps break dwell evidence.
 

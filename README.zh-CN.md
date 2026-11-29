@@ -85,7 +85,7 @@ post_update_script: install.sh
 
 `debug_log: True` 写入 klippy.log 详细窗口；`quiet: False` 显示学习成熟及保存提示。也可临时执行 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0`。更换探头后应使用独立 model_profile、重新验证标定与保护阈值。
 
-默认启用：model_persistence=True、model_save_interval=60 秒。模型保存到 ~/printer_data/config/filament_force_model.json；非默认 model_profile 使用独立文件。采用原子写入及独立工作线程；仅保存健康窗口，不保存运行中的异常计数、零点和故障状态。重启后先验证恢复的参考，连续不匹配会暂停而不是把异常学成正常。工艺、材料、喷嘴、温度、PA 或传感器安装改变时使用新模型标识。FILAMENT_FORCE_RESET [TOOL=n] 清除相应历史并尝试持久化，不能用它掩盖未解决的故障。
+默认启用：model_persistence=True、model_save_interval=60 秒。模型保存到 ~/printer_data/config/filament_force_model.json；非默认 model_profile 使用独立文件。采用原子写入及独立工作线程；仅保存健康窗口，不保存运行中的异常计数、零点和故障状态。重启后先验证恢复的参考，连续不匹配会暂停而不是把异常学成正常。工艺、材料、喷嘴、温度、PA 或传感器安装改变时使用新模型标识。旧 main 的模型可能因新增采样指纹被判 incompatible，并自动重新学习；不是 JSON 文件损坏。FILAMENT_FORCE_RESET [TOOL=n] 清除相应历史并尝试持久化，不能用它掩盖未解决的故障。
 
 ## 统一堵头诊断（实验功能）
 
@@ -173,7 +173,7 @@ uv run ty check src tests
 
 ## 原生事件与远程监控
 
-参见 [事件协议（中英文）](docs/events.md)。原生 Klippy 事件 filament_force:<kind> 与状态对象 filament_force.events 同时提供，堵头事件包含故障前受力轨迹、窗口统计与唯一 ID。默认保留 30 秒轨迹、最多 512 个保峰降采样点及最近 16 个事件；非完整原始 ADC 数据。可选 Moonraker 组件注册并广播独立的 `notify_filament_force_*` JSON-RPC 通知，携带完整事件负载，且不依赖任何消费端。安装及协议见 [事件接口](docs/events.zh-CN.md)。连续健康打印默认 60 秒后重置连续恢复次数，单任务累计次数独立记录。
+参见 [中文事件协议](docs/events.zh-CN.md)。原生 Klippy 事件 filament_force:<kind> 与状态对象 filament_force.events 同时提供，堵头事件包含故障前受力轨迹、窗口统计与唯一 ID。默认保留 30 秒轨迹、最多 512 个保峰降采样点及最近 16 个事件；非完整原始 ADC 数据。可选 Moonraker 组件注册并广播独立的 `notify_filament_force_*` JSON-RPC 通知，携带完整事件负载，且不依赖任何消费端。安装及协议见 [事件接口](docs/events.zh-CN.md)。连续健康打印默认 60 秒后重置连续恢复次数，单任务累计次数独立记录。
 
 ### 独立故障暂停与恢复
 
