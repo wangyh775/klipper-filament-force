@@ -279,9 +279,10 @@ class FilamentForce:
         # diagnostic_pulse_mm is a minimum length; actual pulses also cover
         # at least 0.5s at the selected speed (maximum 3 mm).
         self.diagnostic_healthy_windows = config.getint("diagnostic_healthy_windows", 3, minval=1)
-        self.diagnostic_max_extrusion = config.getfloat("diagnostic_max_extrusion", 30.0, above=0.0, maxval=100.0)
+        self.diagnostic_max_extrusion = config.getfloat("diagnostic_max_extrusion", 0.0, minval=0.0, maxval=100.0)
         self.diagnostic_timeout = config.getfloat("diagnostic_timeout", 60.0, above=0.0, maxval=180.0)
-        self.diagnostic_max_pending_mm = config.getfloat("diagnostic_max_pending_mm", 0.5, above=0.0, maxval=1.0)
+        # Accept old draft CFG keys without claiming native G1 cancellation.
+        config.getfloat("diagnostic_max_pending_mm", 0.5, above=0.0, maxval=1.0)
         self._continuous_diag: ContinuousEvidence | None = None
         self._diag = FreeAirDiagnostic()
         self._diag_attempted = False
@@ -698,6 +699,8 @@ class FilamentForce:
             return True
         continuous = getattr(self, "_continuous_diag", None)
         if continuous is not None:
+            if not self._diagnostic_ready(self._diag_generation) or not self._diag.active:
+                continuous.invalidate()
             for sample in fresh:
                 try:
                     if self._extruder is None:

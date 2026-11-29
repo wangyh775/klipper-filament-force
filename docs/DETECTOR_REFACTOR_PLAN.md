@@ -33,24 +33,29 @@ Next stages:
 - The primary book remains the legacy compatibility facade for learning and
   confirmation; no new model is trained in a diagnostic session.
 
-## Stage D — continuous evidence and execution integration (backend blocked)
+## Stage D — native continuous G-code extrusion
 
-The production diagnostic command now requires an extra named
-`filament_force_motion` with version-1 `ContinuousMotionBackend` capability.
-No backend is shipped in this commit. Without it the command remains paused,
-reports an inconclusive diagnosis and submits no motion. This is deliberate:
-Kalico's ordinary pure-E junctions do not preserve continuous velocity and
-its current XYZ drip API is not an extruder cancellation API.
+The experimental custom Kalico motion backend has been withdrawn. No custom
+firmware is required. One explicitly qualified finite native relative G1
+extrudes continuously with the speed and flow overrides temporarily at 100%;
+SAVE_GCODE_STATE/M400/RESTORE_GCODE_STATE MOVE=0 preserve the logical state.
 
-The new evidence path uses MCU-timestamped commanded E position, shared incident
-software tare, the independent DetectorSession, distance windows and frozen
-model. It emits window/trace telemetry and stops on qualified evidence, stale
-sensor, context change, total/timeout bounds or force limit. It retains legacy
-pulse-named status fields as aliases for window evidence. Default diagnostic
-shutdown is false; un-drained backend motion is an independent escalation.
-The automatic recovery pre-check validates the inherited reference rather than
-retaring. Manual resume and multi-section configuration remain later work.
+Diagnostic evidence inherits the incident tare, uses MCU-timestamped E position,
+shared frozen model and independent strategy instances. All complete windows
+through the end of the move are scored, and late anomalies revoke provisional
+health. Hard force remains active until the transaction drains. Events contain
+the commanded distance, window evidence and immediate_cancel_supported=false.
 
-Do not enable or deploy this draft for actual diagnostic motion. A separately
-implemented and bench-qualified E backend, coordinate reconciliation, actual
-stop-latency/queue tests and end-to-end tests are required before merge.
+A native G1 cannot be reliably cancelled by PAUSE. The entire specified
+distance may execute after an anomaly. The timeout is an evidence/recovery
+bound, not a motion cancellation deadline. The default diagnostic_max_extrusion
+is zero (no movement); set a positive value only after qualifying worst-case
+remaining extrusion on the machine. Insufficient distance for the configured
+confirmation windows fails closed. Do not reduce safety or detection settings
+merely to fit the travel budget. Auto diagnosis and auto recovery remain opt-in.
+The controller waits for native motion to drain before considering recovery.
+An undrained queue is an independent safety fault. No changes to Kalico main.
+First-layer automatic recovery remains forbidden with Z correction disabled.
+
+No physical qualification has been performed. Multi-section CFG and broader
+strategy/model registration remain later work.

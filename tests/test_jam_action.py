@@ -652,7 +652,7 @@ def test_h_old_diagnostic_stop_cannot_suppress_new_generation_limit(
     assert not monitor._diagnostic_stop_queued
 
 
-def test_continuous_diagnosis_without_backend_submits_no_motion(
+def test_continuous_diagnosis_without_qualified_distance_submits_no_motion(
     monitor: FilamentForce, gcode: Mock, stats: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stats.get_status.return_value = {"state": "paused"}
@@ -665,6 +665,14 @@ def test_continuous_diagnosis_without_backend_submits_no_motion(
     monitor._force_ref_locked = True
     monitor.diagnostic_limit = 0.
     monitor.oh_shit_force = 4000.
+    monitor.diagnostic_max_extrusion = 0.
+    monitor.diagnostic_speed = 3.
+    monitor.diagnostic_match_speed = False
+    monitor._incident_speed = 3.
+    monitor.diagnostic_timeout = 60.
+    monitor.detection_length = 7.
+    monitor.confirm_windows = 3
+    monitor.diagnostic_healthy_windows = 3
     monitor._spike.active = False
     monkeypatch.setattr(monitor, "_cal", Mock(active=False), raising=False)
     monkeypatch.setattr(monitor, "_load_cell", Mock(), raising=False)
@@ -676,11 +684,11 @@ def test_continuous_diagnosis_without_backend_submits_no_motion(
     gcmd.get_int.side_effect = lambda name, default=0, **kwargs: (
         1 if name == "CLEARANCE" else default)
     gcmd.error.side_effect = lambda message: RuntimeError(message)
-    with pytest.raises(RuntimeError, match="qualified continuous E backend"):
+    with pytest.raises(RuntimeError, match="qualified positive diagnostic_max_extrusion"):
         monitor.cmd_FILAMENT_FORCE_DIAGNOSE(gcmd)
     gcode.run_script_from_command.assert_not_called()
     cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()
     assert monitor.actions.pending_recheck
     assert monitor._recovery.state is RecoveryState.FAILED
     event.assert_any_call("diagnosis_result", result="inconclusive",
-                          reason="continuous_motion_backend_unavailable")
+                          reason="diagnostic_distance_unqualified")

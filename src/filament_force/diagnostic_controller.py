@@ -8,7 +8,7 @@ import math
 from typing import TYPE_CHECKING, Any, cast
 from . import force_model
 from .diagnostic_policy import select_pulse
-from .continuous_diagnostic import ContinuousEvidence, ContinuousMotionBackend, MotionRequest
+from .continuous_diagnostic import ContinuousEvidence, run_native_extrusion, validate_extrusion
 from .strategies import (DetectorSession, SpeedBinModelSource, StatisticalConfig,
                          StatisticalForceStrategy, AbsoluteForceConfig, AbsoluteForceStrategy)
 from .signal_core import EWindowAccumulator
@@ -80,18 +80,22 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     if (reference is None or not math.isfinite(reference)
             or not self._force_ref_locked or self._force_ref != reference):
         raise gcmd.error("filament_force: incident tare unavailable or changed; remains paused")
-    provider = self.printer.lookup_object("filament_force_motion", None)
-    if (provider is None or getattr(provider, "api_version", None) != 1
-            or not callable(getattr(provider, "run_continuous", None))):
-        self._publish_event("diagnosis_result", result=Diagnosis.INCONCLUSIVE.value,
-                            reason="continuous_motion_backend_unavailable")
-        self._fail_recovery("continuous motion backend unavailable")
-        raise gcmd.error("filament_force: qualified continuous E backend required; no motion submitted")
-    backend = cast(ContinuousMotionBackend, provider)
     toolhead = cast(Any, self.printer.lookup_object("toolhead"))
     speed, _ = select_pulse(self.diagnostic_speed, .5,
                             match_speed=self.diagnostic_match_speed,
                             incident_speed=self._incident_speed)
+    # One finite native E move; the configured distance is the worst-case
+    # remaining move after a force trip. Never infer a safe distance.
+    distance = math.floor(self.diagnostic_max_extrusion * 1e6) / 1e6
+    try:
+        validate_extrusion(distance, speed, self.diagnostic_timeout,
+                           self.detection_length * max(self.confirm_windows,
+                                                       self.diagnostic_healthy_windows))
+    except ValueError as exc:
+        self._publish_event("diagnosis_result", result=Diagnosis.INCONCLUSIVE.value,
+                            reason="diagnostic_distance_unqualified")
+        self._fail_recovery(str(exc))
+        raise gcmd.error(str(exc))
     book = self._book_for(self.active_tool)
     key = self.active_tool if self.active_tool >= 0 else -1
     source = SpeedBinModelSource(book, self.speed_bin_edges, self._restored_bins, key)
@@ -133,10 +137,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         key, self.window_min_samples, self.window_max_sample_gap_s,
         self.poll_interval + self.sample_max_age_s, self.diagnostic_healthy_windows,
         max_window_gap_s=self.confirm_max_gap_s)
-    request = MotionRequest(speed, self.diagnostic_max_extrusion,
-                            now + self.diagnostic_timeout,
-                            self.diagnostic_max_pending_mm)
-    evidence = ContinuousEvidence(session, speed, e_start, request.max_extrusion,
+    deadline = now + self.diagnostic_timeout
+    evidence = ContinuousEvidence(session, speed, e_start, distance,
         journal=EventJournal(self._event_journal.seconds, self._event_journal.max_points))
     d = self._diag
     d.begin(limit)
@@ -145,22 +147,28 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     self._recovery.state = RecoveryState.DIAGNOSING
     self._continuous_diag = evidence
 
-    def stop_requested() -> bool:
+    def context_ready() -> bool:
+        return d.active and self._diagnostic_ready(generation)
+
+    def ready_to_submit() -> bool:
         current = self.reactor.monotonic()
         age = self._sample_health.age(current)
-        if (not d.active or not self._diagnostic_ready(generation)
-                or age is None or age >= self.sensor_timeout_s
-                or current >= request.deadline):
-            evidence.invalidate()
-        return evidence.stop()
+        return (context_ready() and current < deadline
+                and age is not None and age < self.sensor_timeout_s
+                and evidence.result is Diagnosis.RUNNING)
 
     try:
-        # No ordinary G1 fallback. The qualified provider owns E coordinates
-        # and must reconcile them on return; it must never move XYZ.
-        backend.run_continuous(request, stop_requested)
+        # Context is rechecked before submission; force trips during the
+        # native G1 are recorded but cannot revoke queued steps.
+        if not ready_to_submit():
+            raise RuntimeError("diagnostic context or sensor not ready")
+        run_native_extrusion(self.gcode.run_script_from_command,
+                             context_ready, distance, speed)
+        # Let buffered force samples covering the final motion arrive.
+        self.reactor.pause(self.reactor.monotonic() + self.sample_max_age_s)
     except Exception:
         evidence.invalidate()
-        logging.exception("filament_force continuous motion backend failed")
+        logging.exception("filament_force native diagnostic motion failed")
     finally:
         try:
             now = self.reactor.monotonic()
@@ -169,15 +177,17 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
             actual_e = self._extruder_pos(now)
             if not empty or queued > estimated:
                 evidence.invalidate()
-                # Failure of the motion-stop contract is not an ordinary jam.
+                # Failure to drain is not an ordinary jam.
                 cast(Any, self.printer).invoke_shutdown(
                     "filament_force: continuous diagnostic motion did not drain")
             elif (end_position[:3] != position[:3] or actual_e is None
                     or not math.isfinite(actual_e)
-                    or not -.01 <= actual_e - e_start <= request.max_extrusion + .01
+                    or abs(actual_e - e_start - distance) > .05
                     or abs(actual_e - e_start - evidence.extruded_mm) > .05):
                 evidence.invalidate()
-            if stop_requested() and generation != self._diag_generation:
+            age = self._sample_health.age(now)
+            if (not context_ready() or now >= deadline or age is None
+                    or age >= self.sensor_timeout_s):
                 evidence.invalidate()
         finally:
             if not evidence.stop():
@@ -226,7 +236,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
                         pulse_means_g=[p.mean_g for p in d.pulses],
                         pulse_peaks_g=[p.peak_g for p in d.pulses],
                         extruded_mm=d.extruded_mm,
-                        mode="continuous", window_means_g=[p.mean_g for p in d.pulses],
+                        mode="continuous_gcode", commanded_extrusion_mm=distance,
+                        immediate_cancel_supported=False, window_means_g=[p.mean_g for p in d.pulses],
                         window_peaks_g=[p.peak_g for p in d.pulses],
                         diagnostic_window=evidence.journal.trace(reference))
     if d.result is Diagnosis.RESTRICTION_SUSPECTED:

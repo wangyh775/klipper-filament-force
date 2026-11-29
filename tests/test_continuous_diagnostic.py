@@ -1,5 +1,5 @@
 from filament_force.band_detection import AnomalyKind
-from filament_force.continuous_diagnostic import ContinuousEvidence, MotionRequest
+from filament_force.continuous_diagnostic import ContinuousEvidence, run_native_extrusion, validate_extrusion
 from filament_force.detection_pipeline import ToolForceBook
 from filament_force.free_air import Diagnosis
 from filament_force.signal_core import Sample, EWindowAccumulator
@@ -35,7 +35,7 @@ def test_continuous_evidence_uses_shared_tare_and_strategies(force: float, resul
     feed(d, force)
     assert d.result is result
     if result is not Diagnosis.FORCE_LIMIT:
-        assert len(d.windows) == 3
+        assert len(d.windows) >= 3
         assert all(w.mean_g == pytest.approx(abs(force - 300.)) for w in d.windows)
 
 
@@ -58,8 +58,48 @@ def test_sample_gap_or_reverse_never_authorizes_recovery() -> None:
     assert d.result is Diagnosis.INCONCLUSIVE
 
 
-def test_motion_request_rejects_unbounded_or_inconsistent_limits() -> None:
-    with pytest.raises(ValueError):
-        MotionRequest(2., 30., 60., 31.)
-    with pytest.raises(ValueError):
-        MotionRequest(2., 30., float("inf"), .5)
+def test_native_extrusion_validation() -> None:
+    validate_extrusion(22., 3., 60., 21.)
+    for args in ((0., 3., 60., 21.), (20., 3., 60., 21.),
+                 (22., 3., 2., 21.), (22., 3., float("inf"), 21.)):
+        with pytest.raises(ValueError):
+            validate_extrusion(*args)
+
+
+def test_native_single_g1_preserves_gcode_state() -> None:
+    commands: list[str] = []
+    run_native_extrusion(commands.append, lambda: True, 22., 3.)
+    assert commands == [
+        "SAVE_GCODE_STATE NAME=_FF_DIAG_STATE",
+        "M83\nM220 S100\nM221 S100",
+        "G1 E22.000000 F180.000000",
+        "M400",
+        "RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0",
+    ]
+
+
+def test_native_error_drains_and_restores() -> None:
+    commands: list[str] = []
+    def run(command: str) -> None:
+        commands.append(command)
+        if command.startswith("G1 "):
+            raise RuntimeError("move failed")
+    with pytest.raises(RuntimeError, match="move failed"):
+        run_native_extrusion(run, lambda: True, 22., 3.)
+    assert commands[-2:] == ["M400", "RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0"]
+
+
+def test_native_context_loss_refuses_motion() -> None:
+    commands: list[str] = []
+    states = iter([True, False, False])
+    with pytest.raises(RuntimeError, match="context changed"):
+        run_native_extrusion(commands.append, lambda: next(states), 22., 3.)
+    assert not any(c.startswith("G1 ") for c in commands)
+
+
+def test_later_anomalous_window_revokes_provisional_health() -> None:
+    d = evidence()
+    feed(d, 1300.)
+    assert d.result is Diagnosis.FLOW_COMPATIBLE
+    feed(d, 2300., 200, 260)
+    assert d.result is not Diagnosis.FLOW_COMPATIBLE

@@ -1,13 +1,9 @@
-"""Bounded continuous diagnosis evidence and cancellable motion contract.
-
-No stock G1 fallback: a provider must implement continuous E motion and
-bounded cancellation. The evidence collector never submits motion.
-"""
+"""Continuous evidence and a finite native G-code extrusion transaction."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import isfinite
-from typing import Callable, Protocol
+from typing import Callable
 
 from .band_detection import AnomalyKind
 from .events import EventJournal
@@ -16,35 +12,40 @@ from .signal_core import Sample
 from .strategies import DetectorSession
 
 
-@dataclass(frozen=True)
-class MotionRequest:
-    speed: float
-    max_extrusion: float
-    deadline: float
-    max_pending_mm: float
-
-    def __post_init__(self) -> None:
-        if not all(isfinite(v) and v > 0 for v in
-                   (self.speed, self.max_extrusion, self.deadline, self.max_pending_mm)):
-            raise ValueError("invalid continuous diagnostic motion bounds")
-        if self.max_pending_mm > self.max_extrusion:
-            raise ValueError("pending bound exceeds total extrusion")
+def validate_extrusion(distance: float, speed: float, timeout: float,
+                       minimum_distance: float) -> None:
+    """Reject unqualified or insufficient native moves before submitting G1."""
+    if not all(isfinite(x) and x > 0 for x in
+               (distance, speed, timeout, minimum_distance)):
+        raise ValueError("configure a qualified positive diagnostic_max_extrusion")
+    if distance < minimum_distance:
+        raise ValueError("diagnostic distance insufficient for confirmation windows")
+    # Nominal duration is a lower bound; allow time for setup and sample delivery.
+    if distance / speed + 1.0 >= timeout:
+        raise ValueError("diagnostic timeout shorter than nominal move budget")
 
 
-class ContinuousMotionBackend(Protocol):
-    """Version 1 contract, implemented by a separately qualified motion extra.
+def run_native_extrusion(run: Callable[[str], None], ready: Callable[[], bool],
+                         distance: float, speed: float) -> None:
+    """One finite native G1, not cancellable by PAUSE; caller owns safety bounds.
 
-    run_continuous yields to the reactor; checks stop_requested before each
-    submission and at least every 50 ms. It maintains continuous positive E
-    motion, fixed XYZ, no retraction, and bounds ALL unexecuted E (including
-    MCU motion) by max_pending_mm. It honours max_extrusion and host deadline.
-    It returns only after motion drains, including upon cancellation/error.
-    Neither ordinary G1 batching nor XYZ homing drip satisfies this contract.
+    Always drain before restoring the logical E coordinate/override state.
+    A lost context or failed restore is an error, never a recovery permission.
     """
-    api_version: int
-
-    def run_continuous(self, request: MotionRequest,
-                       stop_requested: Callable[[], bool]) -> None: ...
+    if not ready():
+        raise RuntimeError("diagnostic context not ready")
+    run("SAVE_GCODE_STATE NAME=_FF_DIAG_STATE")
+    try:
+        run("M83\nM220 S100\nM221 S100")
+        if not ready():
+            raise RuntimeError("diagnostic context changed before G1")
+        run(f"G1 E{distance:.6f} F{speed * 60:.6f}")
+    finally:
+        # A G1 may enqueue motion before raising; always attempt to drain.
+        run("M400")
+        if not ready():
+            raise RuntimeError("diagnostic context changed after G1")
+        run("RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0")
 
 
 @dataclass
@@ -90,7 +91,7 @@ class ContinuousEvidence:
         if de < -1e-6 or self.extruded_mm > self.max_extrusion + .01:
             self.invalidate()
             return
-        if self.stop() or de <= 0:
+        if self.result not in (Diagnosis.RUNNING, Diagnosis.FLOW_COMPATIBLE) or de <= 0:
             return
         if self.window_start is None:
             self.window_start = previous if previous is not None else sample.timestamp
@@ -125,7 +126,10 @@ class ContinuousEvidence:
             self.result = Diagnosis.RESTRICTION_SUSPECTED
         elif decision.trip is AnomalyKind.LOW:
             self.result = Diagnosis.LOW_FORCE
-        elif self.session.compatible:
-            self.result = Diagnosis.FLOW_COMPATIBLE
         elif not decision.trusted:
             self.invalidate()
+        elif self.session.compatible:
+            self.result = Diagnosis.FLOW_COMPATIBLE
+        else:
+            # A later anomalous complete window revokes provisional health.
+            self.result = Diagnosis.RUNNING
