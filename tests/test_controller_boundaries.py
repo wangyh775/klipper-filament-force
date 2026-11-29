@@ -92,11 +92,33 @@ def test_z_transaction_stages_and_reconciles_without_recovery_host() -> None:
 def test_g_direct_bindings_keep_bound_callbacks_and_instance_override() -> None:
     from unittest.mock import Mock
     host = FilamentForce.__new__(FilamentForce)
-    assert host._protection_watchdog.__func__ is protection_controller._protection_watchdog
-    assert host._handle_model_shutdown.__func__ is fault_controller._handle_model_shutdown
-    assert host.cmd_FILAMENT_FORCE_DIAGNOSE.__func__ is diagnostic_controller.cmd_FILAMENT_FORCE_DIAGNOSE
-    assert host._queue_model_save.__func__ is model_lifecycle._queue_model_save
+    assert getattr(host._protection_watchdog, "__func__") is protection_controller._protection_watchdog
+    assert getattr(host._handle_model_shutdown, "__func__") is fault_controller._handle_model_shutdown
+    assert getattr(host.cmd_FILAMENT_FORCE_DIAGNOSE, "__func__") is diagnostic_controller.cmd_FILAMENT_FORCE_DIAGNOSE
+    assert getattr(host._queue_model_save, "__func__") is model_lifecycle._queue_model_save
     override = Mock(return_value=True)
     host._ensure_fault_pause = override
     assert host._ensure_fault_pause("test")
     override.assert_called_once_with("test")
+
+
+def test_g_pure_imports_do_not_load_runtime_adapter() -> None:
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "src"
+    script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import filament_force
+from filament_force import force_model, recovery, band_detection, protection
+assert 'filament_force.filament_force' not in sys.modules
+assert 'filament_force.detection_pipeline' not in sys.modules
+assert 'filament_force.fault_controller' not in sys.modules
+assert 'load_config' in dir(filament_force)
+from filament_force import FilamentForce, load_config
+from filament_force.filament_force import FilamentForce as Real, load_config as real_load
+assert FilamentForce is Real and load_config is real_load
+"""
+    subprocess.run([sys.executable, "-c", script, str(root)], check=True)
