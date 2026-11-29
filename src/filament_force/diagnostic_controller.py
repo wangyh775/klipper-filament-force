@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any, cast
 from . import force_model
 from .diagnostic_policy import select_pulse
 from .continuous_diagnostic import ContinuousEvidence, run_native_extrusion, validate_extrusion
-from .strategies import (DetectorSession, SpeedBinModelSource, StatisticalConfig,
+from .strategies import (DetectorSession, SpeedBinModelSource,
                          StatisticalForceStrategy, AbsoluteForceConfig, AbsoluteForceStrategy)
 from .signal_core import EWindowAccumulator
+from .section_config import diagnostic_statistical
 from .events import EventJournal
 from .free_air import Diagnosis, FreeAirDiagnostic
 from .recovery import RecoveryState
@@ -89,7 +90,7 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     distance = math.floor(self.diagnostic_max_extrusion * 1e6) / 1e6
     try:
         validate_extrusion(distance, speed, self.diagnostic_timeout,
-                           self.detection_length * max(self.confirm_windows,
+                           self.detection_length * max(getattr(self, "_diagnostic_overrides", {}).get("confirm_windows", self.confirm_windows),
                                                        self.diagnostic_healthy_windows))
     except ValueError as exc:
         self._publish_event("diagnosis_result", result=Diagnosis.INCONCLUSIVE.value,
@@ -125,22 +126,20 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     age = self._sample_health.age(now)
     if age is None or age >= self.sensor_timeout_s:
         raise gcmd.error("filament_force: fresh sensor required")
+    stats_config = diagnostic_statistical(self)
+    dwell = min(self.jam_dwell_s, getattr(self, "_diagnostic_dwell", None) or self.jam_dwell_s)
     session = DetectorSession(reference,
         EWindowAccumulator(self.detection_length, self.rolling_window),
-        AbsoluteForceStrategy(AbsoluteForceConfig(limit, self.jam_dwell_s,
+        AbsoluteForceStrategy(AbsoluteForceConfig(limit, dwell,
                                                   self.window_max_sample_gap_s)),
-        StatisticalForceStrategy(source, StatisticalConfig(
-            high_sigma=self.high_sigma, min_delta_g=self.min_delta_g,
-            confirm_windows=self.confirm_windows, recover_windows=self.recover_windows,
-            drop_ratio=self.drop_ratio, runout_max_level_g=self.runout_max_level_g,
-            trip_high=self.sigma_jam, max_gap_s=self.confirm_max_gap_s), allow_learning=False),
+        StatisticalForceStrategy(source, stats_config, allow_learning=False),
         key, self.window_min_samples, self.window_max_sample_gap_s,
         self.poll_interval + self.sample_max_age_s, self.diagnostic_healthy_windows,
-        max_window_gap_s=self.confirm_max_gap_s)
+        max_window_gap_s=stats_config.max_gap_s)
     deadline = now + self.diagnostic_timeout
     evidence = ContinuousEvidence(session, speed, e_start, distance,
         journal=EventJournal(self._event_journal.seconds, self._event_journal.max_points),
-        start_print_time=self._estimated_print_time(now))
+        start_print_time=self._estimated_print_time(now), generation=generation)
     d = self._diag
     d.begin(limit)
     d.reference = reference
@@ -230,9 +229,11 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     gcmd.respond_info(msg)
     if generation != self._diag_generation:
         return
-    if not self._diagnostic_ready(generation):
-        self._fail_recovery("diagnostic context changed")
-        return
+    context_valid = self._diagnostic_ready(generation)
+    if not context_valid:
+        evidence.invalidate()
+        d.result = evidence.result
+        matched = False
     self._publish_event("diagnosis_result", result=d.result.value,
                         diagnostic_speed_mm_s=speed, reference_compatible=matched,
                         pulse_means_g=[p.mean_g for p in d.pulses],
@@ -242,6 +243,9 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
                         immediate_cancel_supported=False, window_means_g=[p.mean_g for p in d.pulses],
                         window_peaks_g=[p.peak_g for p in d.pulses],
                         diagnostic_window=evidence.journal.trace(reference))
+    if not context_valid:
+        self._fail_recovery("diagnostic context changed")
+        return
     if d.result is Diagnosis.RESTRICTION_SUSPECTED:
         if self.event_enabled:
             self._publish_event(

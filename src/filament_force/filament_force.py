@@ -49,6 +49,7 @@ from .events import EventJournal
 from .protection import SampleHealth, StableBaseline
 from .tare import TareCapture
 from . import tare_controller
+from .section_config import SectionConfig, diagnostic_overrides
 from .continuous_diagnostic import ContinuousEvidence
 from .strategies import (StatisticalConfig, SpeedBinModelSource,
                          StatisticalForceStrategy, AbsoluteForceConfig, AbsoluteForceStrategy)
@@ -217,6 +218,10 @@ class FilamentForce:
         self._incident_state.recoverable = value
 
     def __init__(self, config: ConfigWrapper) -> None:
+        scoped = SectionConfig(config)
+        self._force_limit_location = scoped.location("oh_shit_force")
+        self._diagnostic_overrides, self._diagnostic_dwell = diagnostic_overrides(config)
+        config = cast("ConfigWrapper", scoped)
         self.printer: Printer = config.get_printer()
         self.reactor: SelectReactor = self.printer.get_reactor()
         self.gcode: GCodeDispatch = self.printer.lookup_object("gcode")
@@ -710,7 +715,18 @@ class FilamentForce:
                     if self._extruder is None:
                         continuous.invalidate()
                         break
+                    if continuous.generation is not None and continuous.generation != self._diag_generation:
+                        continuous.invalidate()
+                        break
                     continuous.note(sample, float(self._extruder.find_past_position(sample.timestamp)))
+                    if continuous.result is Diagnosis.FORCE_LIMIT and not continuous.limit_reported:
+                        continuous.limit_reported = True
+                        self._publish_event("diagnosis_force_limit",
+                            source="absolute_force", force_g=abs(sample.force - continuous.session.reference),
+                            force_limit_g=self._diag.limit_g, extruded_mm=continuous.extruded_mm,
+                            commanded_extrusion_mm=continuous.max_extrusion,
+                            immediate_cancel_supported=False, action="remain_paused",
+                            diagnostic_window=continuous.journal.trace(continuous.session.reference))
                 except Exception:
                     continuous.invalidate()
                     logging.exception("filament_force continuous diagnostic evidence failed")
@@ -1282,7 +1298,8 @@ class FilamentForce:
         self.oh_shit_force = suggested
         configfile = self.printer.lookup_object("configfile", None)
         if configfile is not None:
-            configfile.set("filament_force", "oh_shit_force", f"{suggested:.1f}")
+            section, option = getattr(self, "_force_limit_location", ("filament_force", "oh_shit_force"))
+            configfile.set(section, option, f"{suggested:.1f}")
         self._cal.outcome = (
             f"filament_force: jam threshold {suggested:.0f}g "
             f"(peak {peak:.0f}g). SAVE_CONFIG to keep it."

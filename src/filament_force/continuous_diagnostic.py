@@ -65,6 +65,8 @@ class ContinuousEvidence:
     window_peak: float = 0.0
     extruded_mm: float = 0.0
     start_print_time: float | None = None
+    generation: int | None = None
+    limit_reported: bool = False
 
     def stop(self) -> bool:
         return self.result is not Diagnosis.RUNNING

@@ -59,3 +59,20 @@ First-layer automatic recovery remains forbidden with Z correction disabled.
 
 No physical qualification has been performed. Multi-section CFG and broader
 strategy/model registration remain later work.
+
+
+## E/F — force limit event and optional scoped CFG
+
+The first diagnostic absolute-force trip emits diagnosis_force_limit once,
+including the trace, limit, progress, commanded distance and explicit
+non-cancellability. The final diagnosis_result remains the terminal event.
+The Moonraker bridge registers both; no Monitor coupling.
+
+Optional sections route existing typed configuration values through the
+original Klippy readers. Duplicate flat/scoped values are rejected.
+The diagnostic statistical section overrides only its own decision parameters;
+unset values inherit live primary settings. Diagnostic absolute limits and
+dwell may only tighten the primary values. Feature extraction and model
+settings stay shared; same effective primary settings preserve fingerprints.
+The original calibration save operation uses the section where the force
+limit was specified. Native G1 distance and speed are independently configurable.
