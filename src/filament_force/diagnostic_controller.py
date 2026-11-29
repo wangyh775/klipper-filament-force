@@ -139,7 +139,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         max_window_gap_s=self.confirm_max_gap_s)
     deadline = now + self.diagnostic_timeout
     evidence = ContinuousEvidence(session, speed, e_start, distance,
-        journal=EventJournal(self._event_journal.seconds, self._event_journal.max_points))
+        journal=EventJournal(self._event_journal.seconds, self._event_journal.max_points),
+        start_print_time=self._estimated_print_time(now))
     d = self._diag
     d.begin(limit)
     d.reference = reference
@@ -163,7 +164,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         if not ready_to_submit():
             raise RuntimeError("diagnostic context or sensor not ready")
         run_native_extrusion(self.gcode.run_script_from_command,
-                             context_ready, distance, speed)
+                             context_ready, distance, speed,
+                             submit_ready=ready_to_submit)
         # Let buffered force samples covering the final motion arrive.
         self.reactor.pause(self.reactor.monotonic() + self.sample_max_age_s)
     except Exception:

@@ -103,3 +103,21 @@ def test_later_anomalous_window_revokes_provisional_health() -> None:
     assert d.result is Diagnosis.FLOW_COMPATIBLE
     feed(d, 2300., 200, 260)
     assert d.result is not Diagnosis.FLOW_COMPATIBLE
+
+
+def test_force_trip_before_submission_refuses_g1_but_restores() -> None:
+    commands: list[str] = []
+    with pytest.raises(RuntimeError, match="context changed before G1"):
+        run_native_extrusion(commands.append, lambda: True, 22., 3.,
+                             submit_ready=lambda: False)
+    assert not any(c.startswith("G1 ") for c in commands)
+    assert commands[-2:] == ["M400", "RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0"]
+
+
+def test_buffered_pretransaction_samples_not_scored() -> None:
+    d = evidence()
+    d.start_print_time = 1.0
+    d.note(Sample(.9, 4500.), -1.)
+    assert d.result is Diagnosis.RUNNING
+    assert d.last_timestamp is None
+    assert d.extruded_mm == 0.

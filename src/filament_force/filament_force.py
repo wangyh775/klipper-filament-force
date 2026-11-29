@@ -699,8 +699,12 @@ class FilamentForce:
             return True
         continuous = getattr(self, "_continuous_diag", None)
         if continuous is not None:
-            if not self._diagnostic_ready(self._diag_generation) or not self._diag.active:
+            try:
+                if not self._diagnostic_ready(self._diag_generation) or not self._diag.active:
+                    continuous.invalidate()
+            except Exception:
                 continuous.invalidate()
+                logging.exception("filament_force continuous diagnostic context check failed")
             for sample in fresh:
                 try:
                     if self._extruder is None:

@@ -26,7 +26,8 @@ def validate_extrusion(distance: float, speed: float, timeout: float,
 
 
 def run_native_extrusion(run: Callable[[str], None], ready: Callable[[], bool],
-                         distance: float, speed: float) -> None:
+                         distance: float, speed: float, *,
+                         submit_ready: Callable[[], bool] | None = None) -> None:
     """One finite native G1, not cancellable by PAUSE; caller owns safety bounds.
 
     Always drain before restoring the logical E coordinate/override state.
@@ -37,7 +38,7 @@ def run_native_extrusion(run: Callable[[str], None], ready: Callable[[], bool],
     run("SAVE_GCODE_STATE NAME=_FF_DIAG_STATE")
     try:
         run("M83\nM220 S100\nM221 S100")
-        if not ready():
+        if not ready() or (submit_ready is not None and not submit_ready()):
             raise RuntimeError("diagnostic context changed before G1")
         run(f"G1 E{distance:.6f} F{speed * 60:.6f}")
     finally:
@@ -63,6 +64,7 @@ class ContinuousEvidence:
     window_distance: float = 0.0
     window_peak: float = 0.0
     extruded_mm: float = 0.0
+    start_print_time: float | None = None
 
     def stop(self) -> bool:
         return self.result is not Diagnosis.RUNNING
@@ -74,6 +76,8 @@ class ContinuousEvidence:
     def note(self, sample: Sample, position: float) -> None:
         if not all(isfinite(x) for x in (sample.timestamp, sample.force, position)):
             self.invalidate()
+            return
+        if self.start_print_time is not None and sample.timestamp < self.start_print_time:
             return
         # Continue protecting during the bounded drain after a provisional result.
         previous = self.last_timestamp
