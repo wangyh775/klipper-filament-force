@@ -87,3 +87,16 @@ def test_z_transaction_stages_and_reconciles_without_recovery_host() -> None:
     stage_correction(owned, states, old, updated, expected, .02, lambda: .1)
     reconcile_correction(owned, ctl, states, old, updated, lambda: expected, lambda: 2.)
     assert owned.staged_step == 0 and owned.applied_mm == .02 and ctl.adjustments == 1
+
+
+def test_g_direct_bindings_keep_bound_callbacks_and_instance_override() -> None:
+    from unittest.mock import Mock
+    host = FilamentForce.__new__(FilamentForce)
+    assert host._protection_watchdog.__func__ is protection_controller._protection_watchdog
+    assert host._handle_model_shutdown.__func__ is fault_controller._handle_model_shutdown
+    assert host.cmd_FILAMENT_FORCE_DIAGNOSE.__func__ is diagnostic_controller.cmd_FILAMENT_FORCE_DIAGNOSE
+    assert host._queue_model_save.__func__ is model_lifecycle._queue_model_save
+    override = Mock(return_value=True)
+    host._ensure_fault_pause = override
+    assert host._ensure_fault_pause("test")
+    override.assert_called_once_with("test")

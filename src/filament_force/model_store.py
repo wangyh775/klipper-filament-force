@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass
 from typing import Mapping
 
-from .detection_policy import ToolForceBook
+from .detection_pipeline import ToolForceBook
 from .json_store import JsonStore
 from .model_codec import (
     ToolSnapshot, encode_snapshot, decode_snapshot,

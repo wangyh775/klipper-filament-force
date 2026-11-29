@@ -328,3 +328,10 @@ def _fail_recovery(self: FilamentForce, reason: str) -> None:
         self._publish_event("recovery_failed", reason=reason,
                             previous_state=previous.value)
 
+
+def _handle_model_shutdown(self: FilamentForce) -> None:
+    self._diag_generation += 1
+    self._diag.abort()
+    self._fail_recovery("shutdown")
+    self._save_model_store(checkpoint=True)
+

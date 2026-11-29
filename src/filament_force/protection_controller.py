@@ -14,8 +14,6 @@ from .runtime_contract import ff_line as _ff_line
 
 if TYPE_CHECKING:
     from .filament_force import FilamentForce
-    from klippy.configfile import ConfigWrapper
-    from klippy.gcode import GCodeCommand
 
 
 def _unlock_baseline(self: FilamentForce) -> None:

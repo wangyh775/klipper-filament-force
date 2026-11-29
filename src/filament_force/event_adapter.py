@@ -4,15 +4,27 @@ Host is the legacy Klippy adapter; no direct dependency on another controller.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
+from .events import EventJournal
 
 if TYPE_CHECKING:
-    from .filament_force import FilamentForce
-    from klippy.configfile import ConfigWrapper
-    from klippy.gcode import GCodeCommand
+    from klippy.klippy import Printer
+    from klippy.reactor import SelectReactor
 
 
-def _publish_event(self: FilamentForce, kind: str, **fields: Any) -> dict[str, Any] | None:
+class EventHost(Protocol):
+    """Only the capabilities used by the telemetry adapter."""
+    event_enabled: bool
+    _incident_filename: str
+    _incident_id: str | None
+    _event_journal: EventJournal
+    reactor: SelectReactor
+    printer: Printer
+
+    def _notify_event(self, kind: str, event: dict[str, Any]) -> None: ...
+
+
+def _publish_event(self: EventHost, kind: str, **fields: Any) -> dict[str, Any] | None:
     if not getattr(self, "event_enabled", False):
         return None
     try:
@@ -30,7 +42,7 @@ def _publish_event(self: FilamentForce, kind: str, **fields: Any) -> dict[str, A
         return None
 
 
-def _notify_event(self: FilamentForce, kind: str, event: dict[str, Any]) -> None:
+def _notify_event(self: EventHost, kind: str, event: dict[str, Any]) -> None:
     try:
         self.printer.send_event("filament_force:" + kind, event)
     except Exception:

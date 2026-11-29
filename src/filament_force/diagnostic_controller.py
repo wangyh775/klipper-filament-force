@@ -14,7 +14,6 @@ from .runtime_contract import CONFIRMED_JAM_ACTION as _CONFIRMED_JAM_ACTION
 
 if TYPE_CHECKING:
     from .filament_force import FilamentForce
-    from klippy.configfile import ConfigWrapper
     from klippy.gcode import GCodeCommand
 
 

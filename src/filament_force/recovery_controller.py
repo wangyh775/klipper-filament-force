@@ -6,7 +6,9 @@ from __future__ import annotations
 import logging
 import math
 from typing import TYPE_CHECKING, Any, cast
-from . import force_model, detection_policy
+from . import force_model
+from .band_detection import AnomalyKind, score_level
+from .detection_pipeline import ToolForceBook
 from .band_detection import TripKind
 from .free_air import FreeAirDiagnostic
 from .pause import MonitorTemplate
@@ -15,7 +17,6 @@ from .z_transaction import prepare_correction, stage_correction, commit_correcti
 
 if TYPE_CHECKING:
     from .filament_force import FilamentForce
-    from klippy.configfile import ConfigWrapper
     from klippy.gcode import GCodeCommand
 
 
@@ -289,7 +290,7 @@ def _stop_verification(self: FilamentForce, generation: int, reason: str) -> Non
         self._pause_recovery(reason, self.active_tool, self.actions.extruder_target())
 
 
-def _verify_recovery_window(self: FilamentForce, book: detection_policy.ToolForceBook,
+def _verify_recovery_window(self: FilamentForce, book: ToolForceBook,
                             bin_i: int, force: float, speed: float,
                             eventtime: float) -> None:
     generation = self._diag_generation
@@ -305,12 +306,12 @@ def _verify_recovery_window(self: FilamentForce, book: detection_policy.ToolForc
     band = ref.score(force)
     if book.runout.learned:
         run = book.runout.mean_stdev()
-        low = detection_policy.score_level(
+        low = score_level(
             force, run.mean, run.stdev, high_sigma=self.high_sigma,
             min_delta_g=self.min_delta_g, drop_ratio=self.drop_ratio,
             runout_max_level_g=self.runout_max_level_g,
         )
-        if low.kind is detection_policy.AnomalyKind.LOW:
+        if low.kind is AnomalyKind.LOW:
             band = low
     first = self._incident_layer == 1
     needed = self.first_layer_verify_windows if first else self.auto_resume_verify_windows
@@ -328,11 +329,11 @@ def _verify_recovery_window(self: FilamentForce, book: detection_policy.ToolForc
         self._reset_stability()
         self.gcode.respond_info("filament_force: recovery verified")
         return
-    if band.kind is detection_policy.AnomalyKind.NONE or recovery.bad < self.confirm_windows:
+    if band.kind is AnomalyKind.NONE or recovery.bad < self.confirm_windows:
         return
     generation = self._diag_generation
     can_retry = (
-        band.kind is detection_policy.AnomalyKind.HIGH
+        band.kind is AnomalyKind.HIGH
         and (not first or (bin_i == force_model.speed_bin_index(self._incident_speed, self.speed_bin_edges)
                            and self._incident_speed > 0
                            and abs(speed - self._incident_speed) <= 0.2 * self._incident_speed
@@ -353,7 +354,7 @@ def _verify_recovery_window(self: FilamentForce, book: detection_policy.ToolForc
         )
 
 
-def _force_reference(self: FilamentForce, book: detection_policy.ToolForceBook,
+def _force_reference(self: FilamentForce, book: ToolForceBook,
                      bin_i: int) -> ForceReference | None:
     hist = book.bin_hist(bin_i)
     if not hist.learned:

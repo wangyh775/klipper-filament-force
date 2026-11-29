@@ -40,9 +40,9 @@ from .incident import IncidentContext
 from .detection_policy import BandResult, TripKind
 from .pause import MonitorActions, MonitorTemplate
 from .first_layer import FirstLayerZControl
-from .model_store import ModelStore, snapshot
+from .model_store import ModelStore
 from .free_air import Diagnosis, FreeAirDiagnostic
-from .recovery import ForceReference, Recovery, RecoveryState, shifted_pause_state
+from .recovery import Recovery, RecoveryState
 from .z_ownership import ZOwnership
 from .pause_context import PauseContext
 from .events import EventJournal
@@ -54,9 +54,6 @@ if TYPE_CHECKING:
     from klippy.gcode import GCodeCommand, GCodeDispatch
     from klippy.klippy import Printer
     from klippy.reactor import SelectReactor
-
-
-
 
 
 def _resolve_load_cell(sensor: object) -> LoadCell:
@@ -82,12 +79,73 @@ def _resolve_load_cell(sensor: object) -> LoadCell:
     )
 
 
-
-
 class FilamentForce:
     # Set by fault_controller during weak-hook registration.
     _custom_jam_action: bool
     _custom_resume_action: bool
+
+    # Bind extracted implementations directly. Python method descriptors keep
+    # callback signatures and instance-level overrides; no forwarding bodies.
+    # model_lifecycle
+    _model_fingerprint = model_lifecycle._model_fingerprint
+    _load_model_store = model_lifecycle._load_model_store
+    _model_save_status = model_lifecycle._model_save_status
+    _model_summary = model_lifecycle._model_summary
+    _record_model_save_error = model_lifecycle._record_model_save_error
+    _collect_model_save = model_lifecycle._collect_model_save
+    _queue_model_save = model_lifecycle._queue_model_save
+    _save_model_store = model_lifecycle._save_model_store
+    _model_save_event = model_lifecycle._model_save_event
+    _model_result_event = model_lifecycle._model_result_event
+    _rebuild_books = model_lifecycle._rebuild_books
+    _handle_model_shutdown = fault_controller._handle_model_shutdown
+    _handle_model_disconnect = model_lifecycle._handle_model_disconnect
+    _persist_reset = model_lifecycle._persist_reset
+    # fault_controller
+    _handle_job_reset = fault_controller._handle_job_reset
+    _register_jam_action = fault_controller._register_jam_action
+    _default_fault_pause_action = fault_controller._default_fault_pause_action
+    _default_fault_resume_action = fault_controller._default_fault_resume_action
+    _execute_fault_resume = fault_controller._execute_fault_resume
+    _wait_fault_resume_ack = fault_controller._wait_fault_resume_ack
+    _acknowledge_fault_resume = fault_controller._acknowledge_fault_resume
+    _default_confirmed_jam_action = fault_controller._default_confirmed_jam_action
+    _default_jam_action = fault_controller._default_jam_action
+    _jam_action_paused = fault_controller._jam_action_paused
+    _ensure_fault_pause = fault_controller._ensure_fault_pause
+    cmd_FILAMENT_FORCE_PAUSE = fault_controller.cmd_FILAMENT_FORCE_PAUSE
+    _run_jam_action = fault_controller._run_jam_action
+    _trip = fault_controller._trip
+    _handle_trip = fault_controller._handle_trip
+    _fail_recovery = fault_controller._fail_recovery
+    # recovery_controller
+    _undo_recovery_z = recovery_controller._undo_recovery_z
+    cmd_FILAMENT_FORCE_Z_ACK = recovery_controller.cmd_FILAMENT_FORCE_Z_ACK
+    _current_z_origin = recovery_controller._current_z_origin
+    _first_layer_z_position = recovery_controller._first_layer_z_position
+    _qualify_resume_baseline = recovery_controller._qualify_resume_baseline
+    _resume_after_diagnosis = recovery_controller._resume_after_diagnosis
+    _pause_recovery = recovery_controller._pause_recovery
+    _watch_recovery = recovery_controller._watch_recovery
+    _stop_verification = recovery_controller._stop_verification
+    _verify_recovery_window = recovery_controller._verify_recovery_window
+    _force_reference = recovery_controller._force_reference
+    _reset_stability = recovery_controller._reset_stability
+    _note_stability = recovery_controller._note_stability
+    cmd_FILAMENT_FORCE_RESUME = recovery_controller.cmd_FILAMENT_FORCE_RESUME
+    # protection_controller
+    _unlock_baseline = protection_controller._unlock_baseline
+    _protection_watchdog = protection_controller._protection_watchdog
+    _stop_unprotected = protection_controller._stop_unprotected
+    _queue_diagnostic_shutdown = protection_controller._queue_diagnostic_shutdown
+    # diagnostic_controller
+    _diagnostic_ready = diagnostic_controller._diagnostic_ready
+    cmd_FILAMENT_FORCE_DIAGNOSE = diagnostic_controller.cmd_FILAMENT_FORCE_DIAGNOSE
+    cmd_FILAMENT_FORCE_DIAG_READY = diagnostic_controller.cmd_FILAMENT_FORCE_DIAG_READY
+    _auto_diagnose = diagnostic_controller._auto_diagnose
+    # event_adapter
+    _publish_event = event_adapter._publish_event
+    _notify_event = event_adapter._notify_event
 
     @property
     def _incident_state(self) -> IncidentContext:
@@ -487,18 +545,6 @@ class FilamentForce:
             self.books[key] = book
         return book
 
-    def _model_fingerprint(self) -> dict[str, object]:
-        return model_lifecycle._model_fingerprint(self)
-
-    def _load_model_store(self) -> None:
-        return model_lifecycle._load_model_store(self)
-
-    def _model_save_status(self) -> str:
-        return model_lifecycle._model_save_status(self)
-
-    def _model_summary(self) -> str:
-        return model_lifecycle._model_summary(self)
-
     def _detection_summary(self) -> str:
         return (
             f"enabled={'on' if self.enabled else 'off'}"
@@ -508,51 +554,6 @@ class FilamentForce:
             f" sigma_jam={'on' if self.sigma_jam else 'off'}"
             f" oh_shit_force={self.oh_shit_force:.1f}g"
         )
-
-    def _record_model_save_error(self, exc: Exception, *, notify: bool = True) -> None:
-        return model_lifecycle._record_model_save_error(self, exc, notify=notify)
-
-    def _collect_model_save(self, *, wait: bool = False, notify: bool = True) -> bool:
-        return model_lifecycle._collect_model_save(self, wait=wait, notify=notify)
-
-    def _queue_model_save(self, *, checkpoint: bool) -> Future[None]:
-        return model_lifecycle._queue_model_save(self, checkpoint=checkpoint)
-
-    def _save_model_store(self, *, checkpoint: bool = False) -> None:
-        return model_lifecycle._save_model_store(self, checkpoint=checkpoint)
-
-    def _model_save_event(self, eventtime: float) -> float:
-        return model_lifecycle._model_save_event(self, eventtime)
-
-    def _model_result_event(self, eventtime: float) -> float:
-        return model_lifecycle._model_result_event(self, eventtime)
-
-    def _rebuild_books(self) -> None:
-        return model_lifecycle._rebuild_books(self)
-
-    def _handle_model_shutdown(self) -> None:
-        return model_lifecycle._handle_model_shutdown(self)
-
-    def _handle_model_disconnect(self) -> None:
-        return model_lifecycle._handle_model_disconnect(self)
-
-    def _persist_reset(self, gcmd: GCodeCommand) -> None:
-        return model_lifecycle._persist_reset(self, gcmd)
-
-    def _handle_job_reset(self, *args: object) -> None:
-        return fault_controller._handle_job_reset(self, *args)
-
-    def _undo_recovery_z(self, generation: int) -> None:
-        return recovery_controller._undo_recovery_z(self, generation)
-
-    def cmd_FILAMENT_FORCE_Z_ACK(self, gcmd: GCodeCommand) -> None:
-        return recovery_controller.cmd_FILAMENT_FORCE_Z_ACK(self, gcmd)
-
-    def _current_z_origin(self) -> float | None:
-        return recovery_controller._current_z_origin(self)
-
-    def _first_layer_z_position(self) -> tuple[float | None, bool]:
-        return recovery_controller._first_layer_z_position(self)
 
     def _handle_ready(self) -> None:
         try:
@@ -645,24 +646,12 @@ class FilamentForce:
             self._client_attached = True
         self.reactor.update_timer(self._poll_timer, self.reactor.NOW)
 
-    def _unlock_baseline(self) -> None:
-        return protection_controller._unlock_baseline(self)
-
     def _disarm(self) -> None:
         self._reset_stability()
         self._armed = False
         self._test_runout = False
         if self._poll_timer is not None:
             self.reactor.update_timer(self._poll_timer, self.reactor.NEVER)
-
-    def _protection_watchdog(self, eventtime: float) -> float:
-        return protection_controller._protection_watchdog(self, eventtime)
-
-    def _stop_unprotected(self, generation: int, reason: str) -> None:
-        return protection_controller._stop_unprotected(self, generation, reason)
-
-    def _queue_diagnostic_shutdown(self, diagnostic: FreeAirDiagnostic) -> None:
-        return protection_controller._queue_diagnostic_shutdown(self, diagnostic)
 
     def _force_client(self, msg: object) -> bool:
         now = self.reactor.monotonic()
@@ -1251,106 +1240,6 @@ class FilamentForce:
         "FILAMENT_FORCE_DIAGNOSE CLEARANCE=1"
     )
 
-    def _diagnostic_ready(self, generation: int) -> bool:
-        return diagnostic_controller._diagnostic_ready(self, generation)
-
-    def cmd_FILAMENT_FORCE_DIAGNOSE(self, gcmd: GCodeCommand) -> None:
-        return diagnostic_controller.cmd_FILAMENT_FORCE_DIAGNOSE(self, gcmd)
-
-    def _qualify_resume_baseline(self, generation: int) -> float:
-        return recovery_controller._qualify_resume_baseline(self, generation)
-
-    def _resume_after_diagnosis(self, generation: int) -> None:
-        return recovery_controller._resume_after_diagnosis(self, generation)
-
-    def _pause_recovery(self, reason: str, tool: int, target: float) -> None:
-        return recovery_controller._pause_recovery(self, reason, tool, target)
-
-    def _watch_recovery(self, generation: int) -> None:
-        return recovery_controller._watch_recovery(self, generation)
-
-    def _stop_verification(self, generation: int, reason: str) -> None:
-        return recovery_controller._stop_verification(self, generation, reason)
-
-    def _verify_recovery_window(self, book: detection_policy.ToolForceBook,
-                                bin_i: int, force: float, speed: float,
-                                eventtime: float) -> None:
-        return recovery_controller._verify_recovery_window(self, book, bin_i, force, speed, eventtime)
-
-    def _force_reference(self, book: detection_policy.ToolForceBook,
-                         bin_i: int) -> ForceReference | None:
-        return recovery_controller._force_reference(self, book, bin_i)
-
-    def cmd_FILAMENT_FORCE_DIAG_READY(self, gcmd: GCodeCommand) -> None:
-        return diagnostic_controller.cmd_FILAMENT_FORCE_DIAG_READY(self, gcmd)
-
-    def _auto_diagnose(self, generation: int) -> None:
-        return diagnostic_controller._auto_diagnose(self, generation)
-
-    def _register_jam_action(self, config: ConfigWrapper) -> None:
-        return fault_controller._register_jam_action(self, config)
-
-    def _default_fault_pause_action(self, _gcmd: GCodeCommand) -> None:
-        return fault_controller._default_fault_pause_action(self, _gcmd)
-
-    def _default_fault_resume_action(self, gcmd: GCodeCommand) -> None:
-        return fault_controller._default_fault_resume_action(self, gcmd)
-
-    def _execute_fault_resume(self, velocity: str | None, mode: str) -> None:
-        return fault_controller._execute_fault_resume(self, velocity, mode)
-
-    def _wait_fault_resume_ack(self, generation: int) -> bool:
-        return fault_controller._wait_fault_resume_ack(self, generation)
-
-    def _acknowledge_fault_resume(self, mode: str) -> None:
-        return fault_controller._acknowledge_fault_resume(self, mode)
-
-    def _default_confirmed_jam_action(self, _gcmd: GCodeCommand) -> None:
-        return fault_controller._default_confirmed_jam_action(self, _gcmd)
-
-    def _default_jam_action(self, _gcmd: GCodeCommand) -> None:
-        return fault_controller._default_jam_action(self, _gcmd)
-
-    def _jam_action_paused(self) -> bool:
-        return fault_controller._jam_action_paused(self)
-
-    def _ensure_fault_pause(self, reason: str) -> bool:
-        return fault_controller._ensure_fault_pause(self, reason)
-
-    def cmd_FILAMENT_FORCE_PAUSE(self, gcmd: GCodeCommand) -> None:
-        return fault_controller.cmd_FILAMENT_FORCE_PAUSE(self, gcmd)
-
-    def _run_jam_action(self, tool: int, target: float, force_g: float) -> None:
-        return fault_controller._run_jam_action(self, tool, target, force_g)
-
-    def _trip(
-        self, kind: TripKind, detail: str,
-        *, source: str = "hard", force_g: float = 0.0,
-        expected_generation: int | None = None,
-        expected_state: RecoveryState | None = None,
-    ) -> None:
-        return fault_controller._trip(self, kind, detail, source=source, force_g=force_g, expected_generation=expected_generation, expected_state=expected_state)
-
-    def _handle_trip(
-        self, kind: TripKind, detail: str, source: str, force_g: float
-    ) -> None:
-        return fault_controller._handle_trip(self, kind, detail, source, force_g)
-
-    def _reset_stability(self) -> None:
-        return recovery_controller._reset_stability(self)
-
-    def _note_stability(self, now: float, healthy: bool) -> None:
-        return recovery_controller._note_stability(self, now, healthy)
-
-    def _fail_recovery(self, reason: str) -> None:
-        return fault_controller._fail_recovery(self, reason)
-
-    def _publish_event(self, kind: str, **fields: Any) -> dict[str, Any] | None:
-        return event_adapter._publish_event(self, kind, **fields)
-
-    def _notify_event(self, kind: str, event: dict[str, Any]) -> None:
-        return event_adapter._notify_event(self, kind, event)
-
     def get_status(self, eventtime: float) -> dict[str, Any]:
         del eventtime
         book = self._book_for(self.active_tool)
@@ -1759,9 +1648,6 @@ class FilamentForce:
     cmd_FILAMENT_FORCE_RESUME_help = (
         "Resume after a filament_force soft pause (runs recover_gcode then resume)"
     )
-
-    def cmd_FILAMENT_FORCE_RESUME(self, gcmd: GCodeCommand) -> None:
-        return recovery_controller.cmd_FILAMENT_FORCE_RESUME(self, gcmd)
 
     cmd_FILAMENT_FORCE_SUPPRESS_help = (
         "Suppress scoring during probe/toolchange: "

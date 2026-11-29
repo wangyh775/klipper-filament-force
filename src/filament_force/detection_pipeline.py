@@ -290,7 +290,7 @@ class ToolForceBook:
             allow_learn=allow_learn,
         )
         # Preserve legacy ordering: HIGH scoring uses the post-update bin.
-        stats = expected_force_stats([history.model for history in self.bins], e_speed, edges)
+        stats = expected_force_stats(self.bins, e_speed, edges)
         high_trip: AnomalyKind | None = None
         if stats is None:
             self.last_high_band = None

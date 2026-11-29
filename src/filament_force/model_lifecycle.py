@@ -11,7 +11,6 @@ from .model_store import snapshot
 
 if TYPE_CHECKING:
     from .filament_force import FilamentForce
-    from klippy.configfile import ConfigWrapper
     from klippy.gcode import GCodeCommand
 
 
@@ -174,13 +173,6 @@ def _rebuild_books(self: FilamentForce) -> None:
     self._restored_bins.clear()
     self._window.reset()
     self._model_dirty = True
-
-
-def _handle_model_shutdown(self: FilamentForce) -> None:
-    self._diag_generation += 1
-    self._diag.abort()
-    self._fail_recovery("shutdown")
-    self._save_model_store(checkpoint=True)
 
 
 def _handle_model_disconnect(self: FilamentForce) -> None:
