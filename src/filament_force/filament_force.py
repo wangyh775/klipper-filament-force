@@ -306,6 +306,7 @@ class FilamentForce:
         self._protection_escalated = False
         self._protection_fault = ""
         self._diagnostic_stop_queued = False
+        self._diagnostic_stop_generation: int | None = None
         self.diagnostic_shutdown_on_limit = config.getboolean("diagnostic_shutdown_on_limit", True)
         self._resume_capture: FreeAirDiagnostic | None = None
         self.min_delta_g: float = config.getfloat("min_delta_g", 15.0, above=0.0)

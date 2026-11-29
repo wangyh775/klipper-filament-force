@@ -630,3 +630,23 @@ def test_h_event_journal_failure_never_blocks_local_jam(
     assert monitor._pause_context.owned
     assert monitor._recovery.state is RecoveryState.WAITING_DIAGNOSIS
     assert monitor._incident_id is None
+
+
+def test_h_old_diagnostic_stop_cannot_suppress_new_generation_limit(
+    monitor: FilamentForce,
+) -> None:
+    reactor = cast(Mock, monitor.reactor)
+    monitor._diag_generation = 1
+    monitor._queue_diagnostic_shutdown(FreeAirDiagnostic(limit_hit=True))
+    old = reactor.register_callback.call_args.args[0]
+    monitor._diag_generation = 2
+    monitor._queue_diagnostic_shutdown(FreeAirDiagnostic(limit_hit=True))
+    assert reactor.register_callback.call_count == 2
+    new = reactor.register_callback.call_args.args[0]
+    old(2.)
+    assert monitor._diagnostic_stop_queued
+    assert monitor._diagnostic_stop_generation == 2
+    cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()
+    new(2.1)
+    cast(Mock, monitor.printer).invoke_shutdown.assert_called_once()
+    assert not monitor._diagnostic_stop_queued

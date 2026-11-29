@@ -146,17 +146,23 @@ def _stop_unprotected(self: FilamentForce, generation: int, reason: str) -> None
 def _queue_diagnostic_shutdown(self: FilamentForce, diagnostic: FreeAirDiagnostic) -> None:
     # A host shutdown request is stronger than PAUSE, but is not a
     # guaranteed instantaneous MCU/drive interlock.
-    if not self.diagnostic_shutdown_on_limit or self._diagnostic_stop_queued:
+    if not self.diagnostic_shutdown_on_limit:
+        return
+    generation = self._diag_generation
+    if (self._diagnostic_stop_queued
+            and getattr(self, "_diagnostic_stop_generation", None) == generation):
         return
     self._diagnostic_stop_queued = True
-    generation = self._diag_generation
+    self._diagnostic_stop_generation = generation
     def stop(_eventtime: float) -> None:
         try:
             if generation == self._diag_generation and diagnostic.limit_hit:
                 cast(Any, self.printer).invoke_shutdown(
                     "filament_force: diagnostic force limit exceeded")
         finally:
-            self._diagnostic_stop_queued = False
+            if self._diagnostic_stop_generation == generation:
+                self._diagnostic_stop_queued = False
+                self._diagnostic_stop_generation = None
     self.reactor.register_callback(stop)
 
 
