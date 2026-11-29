@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from math import isfinite
 
-from .force_signal import Sample
+from .signal_core import Sample
 
 
 @dataclass

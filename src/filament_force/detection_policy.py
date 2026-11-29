@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from typing import Deque
 from dataclasses import dataclass
 from enum import Enum
 
-from .force_model import RollingForceHistory, expected_force_stats, speed_bin_index
+from .force_model import RollingForceHistory, MeanStdev, expected_force_stats, speed_bin_index
 from .learning_policy import (
-    admit_history_window, admit_cross_reference, admit_restored_window,
+    update_history, admit_cross_reference, admit_restored_window,
 )
 
 class AnomalyKind(str, Enum):
@@ -100,11 +101,11 @@ def score_level(
     return BandResult(kind, z_score, mean, stdev, low_bound, high_bound)
 
 
-class ToolForceHistory(RollingForceHistory):
-    """Compatibility history with detector-local confirmation state."""
+class ToolForceHistory:
+    """Legacy facade composing model storage with detector-local state."""
 
     def __init__(self, history_n: int, min_learn_windows: int) -> None:
-        super().__init__(history_n, min_learn_windows)
+        self.model = RollingForceHistory(history_n, min_learn_windows)
         self.anomalous_streak = 0
         self.healthy_streak = 0
         self.last_level = 0.0
@@ -112,8 +113,34 @@ class ToolForceHistory(RollingForceHistory):
         self.last_kind = AnomalyKind.NONE
         self.suspect = False
 
+    @property
+    def history_n(self) -> int:
+        return self.model.history_n
+
+    @property
+    def min_learn_windows(self) -> int:
+        return self.model.min_learn_windows
+
+    @property
+    def windows(self) -> Deque[float]:
+        return self.model.windows
+
+    @property
+    def window_count(self) -> int:
+        return self.model.window_count
+
+    @property
+    def learned(self) -> bool:
+        return self.model.learned
+
+    def mean_stdev(self) -> MeanStdev:
+        return self.model.mean_stdev()
+
+    def append(self, level_g: float) -> None:
+        self.model.append(level_g)
+
     def reset(self) -> None:
-        super().reset()
+        self.model.reset()
         self.anomalous_streak = 0
         self.healthy_streak = 0
         self.last_level = 0.0
@@ -144,9 +171,8 @@ class ToolForceHistory(RollingForceHistory):
         """
         self.last_level = level_g
         if not self.learned:
-            if admit_history_window(allowed=allow_learn, learned=False,
-                                    normal=True, level_g=level_g, mean_g=0.0):
-                self.append(level_g)
+            update_history(self.model, allowed=allow_learn, learned=False,
+                           normal=True, level_g=level_g, mean_g=0.0)
             self.last_kind = AnomalyKind.NONE
             self.last_z_score = 0.0
             return None
@@ -179,10 +205,9 @@ class ToolForceHistory(RollingForceHistory):
             # Do not learn downward drift or jams: only append NONE levels
             # that look like the current healthy band. HIGH still lands
             # here for trips, so band.kind (not kind) gates the append.
-            if admit_history_window(allowed=allow_learn, learned=True,
-                                    normal=band.kind is AnomalyKind.NONE,
-                                    level_g=level_g, mean_g=stats.mean):
-                self.append(level_g)
+            update_history(self.model, allowed=allow_learn, learned=True,
+                           normal=band.kind is AnomalyKind.NONE,
+                           level_g=level_g, mean_g=stats.mean)
             return None
 
         self.suspect = True
@@ -339,7 +364,7 @@ class ToolForceBook:
             trip_low=False,
             allow_learn=allow_learn,
         )
-        stats = expected_force_stats(self.bins, e_speed, edges)
+        stats = expected_force_stats([history.model for history in self.bins], e_speed, edges)
         high_trip: AnomalyKind | None = None
         if stats is None:
             self.last_high_band = None

@@ -7,7 +7,7 @@ from math import isfinite
 from typing import Any
 from uuid import uuid4
 
-from .force_signal import Sample
+from .signal_core import Sample
 
 
 class EventJournal:
