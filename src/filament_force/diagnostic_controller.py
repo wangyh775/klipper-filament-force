@@ -193,7 +193,15 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
             self._last_e_pos = self._last_e_time = None
             self._jam_above_since = None
     # No model writes or re-tare during the diagnosis.
-    matched = matched and d.result is Diagnosis.FLOW_COMPATIBLE
+    # A nominal speed match is not enough: every actual scored window must
+    # also cover the triggering condition before authorizing auto-resume.
+    matched = (matched and d.result is Diagnosis.FLOW_COMPATIBLE
+               and bool(evidence.journal.windows)
+               and all(
+                   row["e_speed_mm_s"] >= self._incident_speed
+                   or (force_model.speed_bin_index(row["e_speed_mm_s"], self.speed_bin_edges) == incident_bin
+                       and row["e_speed_mm_s"] >= .8 * self._incident_speed)
+                   for row in evidence.journal.windows))
     means = ",".join(f"{p.mean_g:.1f}" for p in d.pulses) or "-"
     peaks = ",".join(f"{p.peak_g:.1f}" for p in d.pulses) or "-"
     contact_possible = (

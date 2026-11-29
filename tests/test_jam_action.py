@@ -650,3 +650,37 @@ def test_h_old_diagnostic_stop_cannot_suppress_new_generation_limit(
     new(2.1)
     cast(Mock, monitor.printer).invoke_shutdown.assert_called_once()
     assert not monitor._diagnostic_stop_queued
+
+
+def test_continuous_diagnosis_without_backend_submits_no_motion(
+    monitor: FilamentForce, gcode: Mock, stats: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stats.get_status.return_value = {"state": "paused"}
+    monitor.actions.set_pending(tool=0, target=400., reason="jam")
+    monitor.diagnostic_enabled = True
+    monitor._diag = FreeAirDiagnostic(reference=300.)
+    monitor._diag_attempted = False
+    monitor._diag_trip_source = "hard"
+    monitor._force_ref = 300.
+    monitor._force_ref_locked = True
+    monitor.diagnostic_limit = 0.
+    monitor.oh_shit_force = 4000.
+    monitor._spike.active = False
+    monkeypatch.setattr(monitor, "_cal", Mock(active=False), raising=False)
+    monkeypatch.setattr(monitor, "_load_cell", Mock(), raising=False)
+    monkeypatch.setattr(monitor, "_estimated_print_time", lambda t: t, raising=False)
+    monkeypatch.setattr(monitor, "_diagnostic_ready", lambda _g: True)
+    event = Mock()
+    monkeypatch.setattr(monitor, "_publish_event", event)
+    gcmd = Mock()
+    gcmd.get_int.side_effect = lambda name, default=0, **kwargs: (
+        1 if name == "CLEARANCE" else default)
+    gcmd.error.side_effect = RuntimeError
+    with pytest.raises(RuntimeError, match="qualified continuous E backend"):
+        monitor.cmd_FILAMENT_FORCE_DIAGNOSE(gcmd)
+    gcode.run_script_from_command.assert_not_called()
+    cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()
+    assert monitor.actions.pending_recheck
+    assert monitor._recovery.state is RecoveryState.FAILED
+    event.assert_any_call("diagnosis_result", result="inconclusive",
+                          reason="continuous_motion_backend_unavailable")
