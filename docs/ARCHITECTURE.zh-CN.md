@@ -1,31 +1,130 @@
-# 系统架构与模块职责
+# 系统架构
 
 简体中文 | [English](ARCHITECTURE.md) · [首页](../README.zh-CN.md)
 
-> 当前 v0.2 实现；配图均为示意，实机验收仍待完成。
+> 以整合版 v0.2 的实际源码为依据。图为功能与逻辑示意，不是实测数据或未来设计。自动诊断、恢复和首层补偿默认关闭，必须分别进行实机验收。
 
-![系统概览](media/zh-CN/01-system.svg)
+## 1. 系统总体架构
 
-![模块架构](media/zh-CN/architecture-flow.svg)
+filament_force 是运行于 Klippy 主机侧的挤出异常监测与有限故障恢复框架。其目标不是仅在受力超过阈值时暂停打印，而是建立从受力感知、正常工况建模、异常检测、故障暂停、二次诊断到恢复验证的完整闭环。
 
-| 模块 | 职责 |
+![图 01 系统总体架构](media/zh-CN/01-system.svg)
+
+系统输入包括已标定的称重传感器样本、挤出机运动信息以及打印任务工况。核心框架输出疑似堵头、断料或保护故障等判定，管理故障暂停和恢复所有权，并按已配置的策略执行本地动作。Moonraker 仅作为可选的事件转发接口，外部监控系统不参与本地保护或自动恢复的判定。模型及 Z 补偿账本在本地持久化，不依赖网络。
+
+| 对象 | 责任边界 |
 |---|---|
-| `signal_core / calibration / context` | 信号、校准、工况 |
-| `force_model / learning_policy` | 滚动统计与学习准入 |
-| `band_detection / confirmation` | 只读评分及确认状态 |
-| `detection_pipeline` | 既有顺序协调，组合而非继承 |
-| `force_signal / detection_policy` | 兼容导出 |
-| `protection / protection_controller` | 硬力持续、基准和看门狗 |
-| `incident / pause_context / fault_controller` | 故障及暂停所有权、执行 |
-| `free_air / diagnostic_policy / diagnostic_controller` | 脉冲分析、规划、执行 |
-| `first_layer / z_strategy / z_transaction / z_ownership` | 资格、固定步长、事务、账本 |
-| `recovery / recovery_controller` | 验证算法及执行 |
-| `model_codec / model_store / model_lifecycle / json_store` | 协议、适配、保存、原子 IO |
-| `events / event_adapter / filament_force_events.py` | 日志、事件接口、Moonraker 转发 |
-| `filament_force.py` | 宿主状态及调度 |
+| 称重传感器与固件 | 提供标定受力及采样时间；运动、温控和实际硬件执行由固件负责 |
+| filament_force | 数据校验、基准、特征、模型、检测、诊断、故障生命周期及有限恢复 |
+| Klippy / G-code | 执行暂停、恢复及用户定义动作；必要时请求主机停机 |
+| Moonraker 与外部消费者 | 可选事件转发、远程观测与外部策略；不得取代本地保护 |
 
-ToolForceHistory 组合 RollingForceHistory 与 ConfirmationState。纯算法可独立导入。控制器仍共享具体宿主状态，尚未完全依赖倒置。PR #6 增强采样指纹，早期 main 模型可能不兼容；PR #7 保留 #6 协议及指纹。无 Monitor 依赖或新算法。
+## 2. 系统逻辑架构
 
-纯算法可独立导入，不加载 Klippy 适配器（延迟入口）。执行控制器共享类型化具体宿主字段，并非独立安装插件。IncidentContext 是本地元数据，代次保护使旧回调失效，PauseContext 与 pending actions 管理故障锁存，公开 incident_id 由事件产生；不能混同这些身份。模型快照在 reactor 分离、单线程写盘；JSON 存储独立于模型/Z 协议。本地保护不依赖 Moonraker 或外部消费者，仅事件可选远程转发。
+![图 02 系统逻辑架构](media/zh-CN/architecture-flow.svg)
 
-[模型](FORCE_MODEL.zh-CN.md) · [保护](PROTECTION.zh-CN.md) · [事件](EVENTS.zh-CN.md) · [验收](TESTING.zh-CN.md)
+五层是功能职责划分，不表示所有路径串行运行。绝对力检测按合格原始样本运行，统计检测按有效正向 E 距离窗口运行，独立看门狗按主机定时器运行。
+
+| 功能层 | 主要职责 | 输出 |
+|---|---|---|
+| 数据采集 | 受力、采样时间、E 轴历史指令位置、工具及打印状态 | 受力和工况信息 |
+| 信号处理 | 样本有效性、静止基准、回抽排除、时间滤波、距离累计及窗口质量 | 原始基准差、有效特征及速度 |
+| 模型与检测 | 速度分组、全局统计、学习与恢复校验；绝对力、HIGH、LOW 判定 | 独立检测证据、模型可信度 |
+| 故障决策 | 故障锁存、暂停确认、诊断分类、自动恢复资格及验证 | 暂停、等待处理、恢复或失败决策 |
+| 执行与交互 | 本地动作、模型及坐标事务保存、查询日志与事件 | 设备动作、状态及观测记录 |
+
+独立保护贯穿各层：样本流失效、静止基准缺失、连续无效窗口、未确认故障暂停或未清理 Z 事务均可触发保护。它不等待模型成熟，也不依赖外部事件处理。实际安全停机时间仍受主机和运动队列影响。
+
+## 3. 系统完整运行流程
+
+![图 03 系统完整运行流程](media/zh-CN/system-lifecycle.svg)
+
+图中的相同字母连接同一逻辑入口；省略的是代码调用细节，而不是故障分支。
+
+**正常监测（A）。** 启动时加载历史模型，打印布防后建立稳定的静止受力基准。绝对力路径使用原始受力相对基准的偏差，统计路径在有效 E 窗口完成后提取特征并执行模型校验、准入和 HIGH/LOW 判定。未达到异常确认条件时继续监测；有效且允许学习的窗口更新模型。未成熟、短段、无效和恢复验证窗口各有不同处理，不可一律视为健康样本。
+
+**首次堵头处理（B）。** 绝对力超限和统计 HIGH 共用堵头处理入口；持续历史模型失配也可保守进入该入口，但不具备自动恢复资格。先记录故障上下文和可选受力事件，再执行模块故障暂停并核对实际暂停状态。只有暂停得到确认才运行准备动作，排空运动队列且保持暂停。准备宏默认不自动移动或授予安全浮空。诊断未启用、未授权或不满足条件时保持暂停，等待人工处理。
+
+**二次诊断。** 在已确认的安全浮空间隙、同工具、可挤出且温度符合原目标及正的安全力上限条件下，执行有限挤出脉冲。持续高阻力调用确认堵头处理动作并保持暂停；受力与参考兼容才可进入恢复资格检查。低力、混合结果、无效参考、采样不足等不授权自动恢复；超限停止后续脉冲，默认请求主机停机。
+
+**断料与保护（C）。** 统计 LOW 走独立断料动作及暂停路径，不进入堵头自动诊断恢复。独立保护处理传感器与恢复安全状态故障，必要时升级停机。人工请求的模块暂停也不会伪造堵头事件。排除实际原因后，可以通过模块故障恢复接口进行监督恢复；原生普通暂停由原生恢复接口处理。
+
+**有限恢复（D）。** 自动恢复必须显式请求、启用且诊断与可信模型匹配，同时满足故障来源、暂停所有权、温度、工具、明确层数、恢复宏及次数预算。首层还须满足补偿资格，不能在补偿关闭时退化为普通恢复；非首层不改变 Z。恢复准备后重新验证静止基准，首层暂存坐标事务，执行恢复并确认实际状态、核对 Z 原点后提交。
+
+**恢复验证与退出。** 自动恢复进入专用验证状态，冻结模型学习，利用可信参考连续验证健康窗口。通过后回到正常监测；连续异常达到判据时，只有满足预算及相应改善要求的 HIGH 才能返回堵头入口重新暂停和诊断。LOW、超时、缺乏可信证据至超时、动作失败或不满足重试条件均保持或重新进入故障暂停。人工恢复确认后直接回到监督监测，而非专用自动验证。停机、取消或任务结束退出当前任务，不会自动跨重启续打。
+
+## 4. 故障诊断与决策
+
+| 触发或诊断结果 | 本地决策 | 自动恢复 |
+|---|---|---|
+| 绝对力持续超限 / 统计 HIGH | 疑似堵头：故障暂停，按授权可选浮空诊断 | 仅在诊断兼容且全部资格满足时允许 |
+| 历史模型持续失配 | 保守暂停，保持待验证参考 | 禁止 |
+| 统计 LOW | 断料处理及故障暂停 | 禁止，排故后监督恢复 |
+| 采样或坐标等保护故障 | 独立保护暂停；必要时请求停机 | 禁止 |
+| 浮空持续高阻力 | 确认高阻力动作；保持暂停 | 禁止 |
+| 浮空受力兼容 | 等待恢复及资格检查 | 条件允许，非出料确证 |
+| 浮空低力 / 不确定 | 保持暂停，人工诊断 | 禁止 |
+| 浮空力超限 | 停止后续脉冲，默认请求主机停机 | 禁止 |
+| 自动恢复验证失败 | 符合 HIGH 重试条件才重新诊断，否则暂停 | 有限重试 |
+| 人工排故并请求恢复 | 确认模块拥有的暂停，检查安全门控与恢复确认 | 属于人工恢复 |
+
+堵头和断料是基于受力的异常推断，不是对喷嘴内部几何或实际出料的直接观测。浮空后受力兼容也仅表明负载与参考相容，不能证明接触阻力是唯一原因。
+
+## 5. 系统运行状态机
+
+![图 04 系统运行状态机](media/zh-CN/09-fsm.svg)
+
+| 状态 | 含义及主要转换 |
+|---|---|
+| 正常监测 | 随任务状态布防或撤防；允许合格数据检测与学习 |
+| 故障准备 | 请求故障暂停、确认后执行准备动作 |
+| 等待诊断 | 保持暂停，等待可选的安全浮空授权 |
+| 正在诊断 | 受限脉冲及分类，不学习打印模型 |
+| 确认高阻力 | 高阻力持续，保持暂停并等待排故 |
+| 等待恢复 | 诊断兼容，等待符合资格的自动恢复或人工处理 |
+| 执行恢复 | 自动或人工动作；确认实际恢复状态 |
+| 恢复验证 | 仅自动恢复使用，冻结学习、验证健康窗口并限制重试 |
+| 失败 | 保存失败原因，禁止未授权继续；故障暂停可人工排故后恢复 |
+
+故障所有权和待处理锁存是独立的约束，状态名称本身不是恢复授权。重试回调必须属于当前故障代次；普通原生暂停不被模块抢占。未授权的原生恢复可能绕过宏，独立看门狗负责发现而非瞬时拦截。
+
+## 6. 外部交互与自定义动作
+
+| 接口类别 | 使用方式 |
+|---|---|
+| 故障暂停 / 恢复 | 模块专用生命周期命令，默认执行原生动作，支持弱定义动作宏 |
+| 堵头准备 / 确认高阻力 | 可选用户策略；准备宏需明确授权安全浮空，确认高阻力默认保持暂停 |
+| 断料动作 | 独立可选模板；不进入 JAM 自动恢复 |
+| 调试与状态查询 | 模型、基准、窗口质量、故障来源、恢复状态、Z 事务等 |
+| 事件接口 | 本地发布故障及有限受力轨迹，Moonraker 可选转发 |
+
+具体 G-code、宏契约和事件字段见[用户手册](USER_GUIDE.zh-CN.md)、[故障恢复](RECOVERY.zh-CN.md)、[事件接口](EVENTS.zh-CN.md)。事件投递为尽力而为，不是运动执行确认；接收端需主动查询实际状态。
+
+## 7. 可靠性设计与适用边界
+
+- 监测健康与异常检测分离；绝对力路径不依赖统计模型。
+- 按工具和速度组维护模型，历史参考恢复后先校验；异常证据不得直接覆盖待验证参考。
+- 故障暂停和恢复有独立所有权、确认及代次检查；外部普通暂停保持解耦。
+- 自动恢复有连续及单任务预算、验证超时、首层固定步长及坐标事务；未解决的跨重启坐标账本必须人工核对。
+- 本地保护不依赖 Moonraker、Monitor 或其他消费者。主机侧暂停与停机请求不能替代硬件联锁。
+- 当前实现不具有独立机械回弹检测、多变量加速度/温度力模型、实际出料观测或跨故障重启续打；配图及合成测试不代表实机性能。
+
+## 8. 技术文档索引
+
+算法完整推导见[完整算法原理](ALGORITHM.zh-CN.md)。专项细节分别见[挤出力模型](FORCE_MODEL.zh-CN.md)、[堵头检测](JAM_DETECTION.zh-CN.md)、[断料检测](RUNOUT_DETECTION.zh-CN.md)、[浮空诊断](DIAGNOSTIC.zh-CN.md)、[故障恢复](RECOVERY.zh-CN.md)、[独立保护](PROTECTION.zh-CN.md)、[配置](CONFIGURATION.zh-CN.md)及[测试](TESTING.zh-CN.md)。
+
+<details>
+<summary>开发参考：源码职责定位</summary>
+
+| 功能 | 源码 |
+|---|---|
+| 信号、校准、工况 | [signal_core](../src/filament_force/signal_core.py)、[calibration](../src/filament_force/calibration.py)、[context](../src/filament_force/context.py) |
+| 模型、评分、确认及协调 | [force_model](../src/filament_force/force_model.py)、[learning_policy](../src/filament_force/learning_policy.py)、[band_detection](../src/filament_force/band_detection.py)、[confirmation](../src/filament_force/confirmation.py)、[detection_pipeline](../src/filament_force/detection_pipeline.py) |
+| 保护与故障 | [protection](../src/filament_force/protection.py)、[protection_controller](../src/filament_force/protection_controller.py)、[fault_controller](../src/filament_force/fault_controller.py)、[pause_context](../src/filament_force/pause_context.py) |
+| 诊断、恢复与坐标事务 | [free_air](../src/filament_force/free_air.py)、[diagnostic_controller](../src/filament_force/diagnostic_controller.py)、[recovery_controller](../src/filament_force/recovery_controller.py)、[z_transaction](../src/filament_force/z_transaction.py) |
+| 宿主与持久化 | [filament_force](../src/filament_force/filament_force.py)、[model_lifecycle](../src/filament_force/model_lifecycle.py)、[json_store](../src/filament_force/json_store.py) |
+| 事件 | [events](../src/filament_force/events.py)、[event_adapter](../src/filament_force/event_adapter.py)、[Moonraker 组件](../src/filament_force_events.py) |
+
+纯算法可独立导入，控制器仍共享具体宿主状态，并非独立安装插件或完全依赖倒置。故障上下文、暂停所有权及公开事件 ID 各自有不同职责。兼容导出保留既有接口。
+
+</details>
