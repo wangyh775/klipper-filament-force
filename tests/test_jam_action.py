@@ -675,7 +675,7 @@ def test_continuous_diagnosis_without_backend_submits_no_motion(
     gcmd = Mock()
     gcmd.get_int.side_effect = lambda name, default=0, **kwargs: (
         1 if name == "CLEARANCE" else default)
-    gcmd.error.side_effect = RuntimeError
+    gcmd.error.side_effect = lambda message: RuntimeError(message)
     with pytest.raises(RuntimeError, match="qualified continuous E backend"):
         monitor.cmd_FILAMENT_FORCE_DIAGNOSE(gcmd)
     gcode.run_script_from_command.assert_not_called()
