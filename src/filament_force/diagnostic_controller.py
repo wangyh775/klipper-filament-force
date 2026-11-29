@@ -7,6 +7,7 @@ import logging
 import math
 from typing import TYPE_CHECKING
 from . import force_model
+from .diagnostic_policy import select_pulse
 from .free_air import Diagnosis, FreeAirDiagnostic
 from .recovery import RecoveryState
 from .runtime_contract import CONFIRMED_JAM_ACTION as _CONFIRMED_JAM_ACTION
@@ -78,10 +79,9 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         self._client_attached = True
     self._diag_attempted = True
     self._recovery.state = RecoveryState.DIAGNOSING
-    speed = self.diagnostic_speed
-    if self.diagnostic_match_speed and self._incident_speed > 0:
-        speed = min(self.diagnostic_speed, max(0.5, self._incident_speed))
-    pulse = max(self.diagnostic_pulse, speed * 0.5)
+    speed, pulse = select_pulse(self.diagnostic_speed, self.diagnostic_pulse,
+                                match_speed=self.diagnostic_match_speed,
+                                incident_speed=self._incident_speed)
     book = self._book_for(self.active_tool)
     ref = self._force_reference(book, force_model.speed_bin_index(speed, self.speed_bin_edges))
     bounds = ref.diagnostic_bounds(limit) if ref is not None else None

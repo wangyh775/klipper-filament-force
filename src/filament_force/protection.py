@@ -65,3 +65,16 @@ class StableBaseline:
             ref = self.total / self.count
             return ref if isfinite(ref) else None
         return None
+
+
+def hard_force_transition(above_since: float | None, timestamp: float, *,
+                          eligible: bool, force_g: float, limit_g: float,
+                          dwell_s: float) -> tuple[float | None, bool]:
+    """Existing absolute force dwell; caller resets on gaps and executes trips."""
+    if not eligible or not force_g >= limit_g:
+        return None, False
+    if above_since is None:
+        return timestamp, False
+    if timestamp - above_since >= dwell_s:
+        return None, True
+    return above_since, False

@@ -17,3 +17,5 @@ B–F extraction: protection_controller owns watchdog, pause escalation, hard-fo
 A2：拆分只读评分模块、连续窗口确认状态与旧算法协调器，保留旧导入接口、速度分组更新后 HIGH 评分的顺序、恢复模型校验和短线段过滤语义。无新增检测、学习或补偿功能。
 
 B–F：提取保护、故障生命周期、浮空诊断、恢复及 Z 事务、模型生命周期与事件发布执行模块；模型快照校验不再依赖检测对象。独立故障上下文与旧事件关联锚点分开，公开事件协议不变。为保持原有时序，控制器仍经类型化宿主访问共享状态，入口保留兼容委托；后续 G/H 进行能力接口、状态所有权审查、行为差分和故障注入。无功能新增。
+
+Additional independent boundaries: protection.hard_force_transition (pure dwell), diagnostic_policy.select_pulse (unchanged pulse planning), z_transaction (coordinate staging, commit and reconciliation through explicit callbacks), json_store (atomic storage independent of model and Z schemas). The model store remains the legacy runtime-book adapter; Z ownership uses the generic storage directly. No change to settings or event schema.

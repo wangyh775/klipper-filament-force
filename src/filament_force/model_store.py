@@ -5,15 +5,12 @@ untrusted: reject incompatible parameters and malformed data before restoring.
 """
 from __future__ import annotations
 
-import hashlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Mapping
+from typing import Mapping
 
 from .detection_policy import ToolForceBook
+from .json_store import JsonStore
 from .model_codec import (
     ToolSnapshot, encode_snapshot, decode_snapshot,
     SCHEMA_VERSION as SCHEMA_VERSION, MAX_TOOLS as MAX_TOOLS,
@@ -53,14 +50,7 @@ def decode(
     return ModelLoadResult(decoded.state, books, decoded.reason, decoded.saved_at)
 
 
-class ModelStore:
-    def __init__(self, filename: str, *, profile: str = "default") -> None:
-        path = Path(os.path.expanduser(filename))
-        if profile != "default":
-            key = hashlib.sha256(profile.encode("utf-8")).hexdigest()[:24]
-            path = path.with_name(f"{path.stem}.{key}{path.suffix}")
-        self.path = path.absolute()
-
+class ModelStore(JsonStore):
     def load(
         self,
         fingerprint: dict[str, object],
@@ -85,28 +75,3 @@ class ModelStore:
         self, books: Mapping[int, ToolForceBook], fingerprint: dict[str, object]
     ) -> None:
         self.save_payload(snapshot(books, fingerprint))
-
-    def save_payload(self, payload: dict[str, object]) -> None:
-        parent = self.path.parent
-        parent.mkdir(parents=True, exist_ok=True)
-        fd, tempname = tempfile.mkstemp(prefix=".filament_force_", suffix=".tmp", dir=parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, indent=2, allow_nan=False, sort_keys=True)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tempname, self.path)
-            # Persist the directory entry as well as the file contents on Linux.
-            if os.name != "nt":
-                dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(dir_fd)
-                finally:
-                    os.close(dir_fd)
-        finally:
-            if os.path.exists(tempname):
-                os.unlink(tempname)
-
-    def clear(self) -> None:
-        self.path.unlink(missing_ok=True)

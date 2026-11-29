@@ -10,7 +10,8 @@ from . import force_model, detection_policy
 from .band_detection import TripKind
 from .free_air import FreeAirDiagnostic
 from .pause import MonitorTemplate
-from .recovery import ForceReference, RecoveryState, shifted_pause_state
+from .recovery import ForceReference, RecoveryState
+from .z_transaction import prepare_correction, stage_correction, commit_correction, reconcile_correction
 
 if TYPE_CHECKING:
     from .filament_force import FilamentForce
@@ -185,17 +186,12 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
     updated: dict[str, object] | None = None
     if step:
         try:
-            z, homed = self._first_layer_z_position()
-            if not homed or z is None:
-                raise ValueError("Z not homed")
-            updated = shifted_pause_state(old_state, step)
-            saved = cast(dict[str, list[float]], updated)
-            expected_origin = saved["homing_position"][2]
-            th = self.printer.lookup_object("toolhead")
-            status = th.get_status(now)
-            if not (status["axis_minimum"].z <= saved["last_position"][2]
-                    <= status["axis_maximum"].z):
-                raise ValueError("shifted pause position outside Z limits")
+            def limits() -> tuple[float, float]:
+                th = self.printer.lookup_object("toolhead")
+                status = th.get_status(now)
+                return status["axis_minimum"].z, status["axis_maximum"].z
+            updated, expected_origin = prepare_correction(
+                old_state, step, position=self._first_layer_z_position, limits=limits)
         except Exception:
             self._fail_recovery("incompatible or unsafe PAUSE_STATE")
             logging.exception("filament_force cannot shift pause state")
@@ -216,14 +212,8 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
             raise RuntimeError("resume preparation changed diagnostic context")
         baseline = self._qualify_resume_baseline(generation)
         if updated is not None:
-            if not isinstance(states, dict) or states.get("PAUSE_STATE") is not old_state:
-                raise RuntimeError("pause state changed during resume preparation")
-            # Journal intent before modifying the saved coordinate state.
-            previous = self._current_z_origin()
-            if expected_origin is None:
-                raise RuntimeError("corrected Z origin unavailable")
-            self._z_ownership.stage(previous, expected_origin, step)
-            states["PAUSE_STATE"] = updated
+            stage_correction(self._z_ownership, states, old_state, updated,
+                             expected_origin, step, self._current_z_origin)
         book.clear_streaks()
         self._window.reset()
         self._unlock_baseline()
@@ -246,9 +236,8 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
             raise RuntimeError("resume not acknowledged")
         self._acknowledge_fault_resume("automatic")
         if expected_origin is not None:
-            actual = self._current_z_origin()
-            self._z_ownership.commit(actual)
-            ctl.record_adjustment(self.reactor.monotonic())
+            commit_correction(self._z_ownership, ctl, self._current_z_origin,
+                              self.reactor.monotonic)
         # Discard resume-macro motion from statistical windows, not the
         # qualified tare or hard-force dwell.
         self._window.reset()
@@ -269,23 +258,8 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
             return
         # Resolve a staged correction only from observed coordinates and
         # the actual saved state. Ambiguity requires manual reconciliation.
-        owned = self._z_ownership
-        if owned.staged_step:
-            try:
-                actual = self._current_z_origin()
-                if owned.matches_expected(actual):
-                    owned.commit(actual)
-                    ctl.record_adjustment(self.reactor.monotonic())
-                elif (owned.matches_before(actual) and isinstance(states, dict)
-                      and (states.get("PAUSE_STATE") is updated
-                           or states.get("PAUSE_STATE") is old_state)):
-                    states["PAUSE_STATE"] = old_state
-                    owned.rollback(actual)
-                else:
-                    owned.mark_uncertain()
-            except Exception:
-                owned.mark_uncertain()
-                logging.exception("filament_force cannot resolve staged Z correction")
+        reconcile_correction(self._z_ownership, ctl, states, old_state, updated,
+                             self._current_z_origin, self.reactor.monotonic)
         self._pause_recovery("resume failed", tool, target)
 
 

@@ -48,3 +48,42 @@ def test_execution_modules_have_distinct_entrypoints() -> None:
     assert recovery_controller._resume_after_diagnosis.__module__.endswith("recovery_controller")
     assert model_lifecycle._queue_model_save.__module__.endswith("model_lifecycle")
     assert event_adapter._publish_event.__module__.endswith("event_adapter")
+
+
+def test_hard_force_dwell_is_independent_of_model() -> None:
+    from filament_force.protection import hard_force_transition
+    def observe(since: float | None, time: float, force: float, eligible: bool = True):
+        return hard_force_transition(since, time, eligible=eligible, force_g=force,
+                                     limit_g=4000., dwell_s=.15)
+    assert observe(None, 0., 4000.) == (0., False)
+    assert observe(0., .1, 4100.) == (0., False)
+    assert observe(0., .15, 4100.) == (None, True)
+    assert observe(0., .2, 3999.) == (None, False)
+    assert observe(0., .2, 4100., False) == (None, False)
+
+
+def test_diagnostic_pulse_selection_preserves_speed_and_length() -> None:
+    from filament_force.diagnostic_policy import select_pulse
+    assert select_pulse(3., .5, match_speed=False, incident_speed=1.) == (3., 1.5)
+    assert select_pulse(3., .5, match_speed=True, incident_speed=.2) == (.5, .5)
+    assert select_pulse(3., .5, match_speed=True, incident_speed=4.) == (3., 1.5)
+
+
+def test_z_transaction_stages_and_reconciles_without_recovery_host() -> None:
+    from filament_force.z_transaction import prepare_correction, stage_correction, reconcile_correction
+    from filament_force.z_ownership import ZOwnership
+    from filament_force.first_layer import FirstLayerZControl
+    old = {"base_position": [0., 0., 0., 0.], "homing_position": [0., 0., .1, 0.],
+           "last_position": [0., 0., .2, 0.]}
+    updated, expected = prepare_correction(old, .02, position=lambda: (.2, True),
+                                           limits=lambda: (0., 10.))
+    states = {"PAUSE_STATE": old}
+    owned, ctl = ZOwnership(), FirstLayerZControl(enabled=True)
+    stage_correction(owned, states, old, updated, expected, .02, lambda: .1)
+    assert owned.staged_step == .02 and states["PAUSE_STATE"] is updated
+    reconcile_correction(owned, ctl, states, old, updated, lambda: .1, lambda: 1.)
+    assert owned.staged_step == 0 and states["PAUSE_STATE"] is old
+    assert ctl.adjustments == 0
+    stage_correction(owned, states, old, updated, expected, .02, lambda: .1)
+    reconcile_correction(owned, ctl, states, old, updated, lambda: expected, lambda: 2.)
+    assert owned.staged_step == 0 and owned.applied_mm == .02 and ctl.adjustments == 1

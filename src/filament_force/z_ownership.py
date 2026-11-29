@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass, field
 from math import isfinite
 
-from .model_store import ModelStore
+from .json_store import JsonStore
 
 
 def same_origin(a: float | None, b: float | None) -> bool:
@@ -24,13 +24,13 @@ class ZOwnership:
     expected: float | None = None
     cleanup_pending: bool = False
     uncertain: bool = False
-    _store: ModelStore | None = field(default=None, repr=False)
+    _store: JsonStore | None = field(default=None, repr=False)
     persistence_error: str = ""
 
     @classmethod
     def load(cls, filename: str) -> "ZOwnership":
         # Deliberately independent of material/model profile.
-        owned = cls(_store=ModelStore(filename))
+        owned = cls(_store=JsonStore(filename))
         assert owned._store is not None
         try:
             with owned._store.path.open(encoding="utf-8") as stream:

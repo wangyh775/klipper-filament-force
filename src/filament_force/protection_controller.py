@@ -9,6 +9,7 @@ from .free_air import FreeAirDiagnostic
 from .recovery import RecoveryState
 from .band_detection import TripKind
 from .signal_core import Sample, WindowLevel
+from .protection import hard_force_transition
 from .runtime_contract import ff_line as _ff_line
 
 if TYPE_CHECKING:
@@ -149,35 +150,32 @@ def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
         and self._seen_forward_e
         and not self.actions.pending_recheck
     )
-    if oh_shit_ok and abs(sample.force - self._force_ref) >= self.oh_shit_force:
-        if self._jam_above_since is None:
-            self._jam_above_since = sample.timestamp
-        elif sample.timestamp - self._jam_above_since >= self.jam_dwell_s:
-            if not self._spike.active:
-                raw = abs(sample.force - self._force_ref)
-                logging.info(
-                    _ff_line(
-                        "trip",
-                        {
-                            "kind": TripKind.JAM.value,
-                            "tool": self.active_tool,
-                            "bin": self._last_bin,
-                            "raw_g": f"{raw:.1f}",
-                            "mean_g": "-",
-                            "z": "-",
-                            "reason": "oh_shit_force",
-                        },
-                    )
-                )
-                self.reactor.register_callback(
-                    lambda et, raw=raw, gen=self._diag_generation: self._trip(
-                        TripKind.JAM, f"{raw:.0f}g", source="hard",
-                        force_g=raw, expected_generation=gen,
-                    )
-                )
-            self._jam_above_since = None
-    else:
-        self._jam_above_since = None
+    raw = abs(sample.force - self._force_ref)
+    next_since, due = hard_force_transition(
+        self._jam_above_since, sample.timestamp, eligible=oh_shit_ok,
+        force_g=raw, limit_g=self.oh_shit_force, dwell_s=self.jam_dwell_s)
+    if due and not self._spike.active:
+        logging.info(
+            _ff_line(
+                "trip",
+                {
+                    "kind": TripKind.JAM.value,
+                    "tool": self.active_tool,
+                    "bin": self._last_bin,
+                    "raw_g": f"{raw:.1f}",
+                    "mean_g": "-",
+                    "z": "-",
+                    "reason": "oh_shit_force",
+                },
+            )
+        )
+        self.reactor.register_callback(
+            lambda et, raw=raw, gen=self._diag_generation: self._trip(
+                TripKind.JAM, f"{raw:.0f}g", source="hard",
+                force_g=raw, expected_generation=gen,
+            )
+        )
+    self._jam_above_since = next_since
 
 
 def qualify_window(self: FilamentForce, completed: WindowLevel, eventtime: float) -> bool:
