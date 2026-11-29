@@ -8,7 +8,7 @@
 
 基于称重传感器的 Klipper/Kalico 挤出异常检测、故障诊断与有限恢复框架。运行于 Klippy，支持可选 Moonraker 事件转发，无需重新编译 MCU，不依赖外部 Monitor。
 
-![系统概览](docs/media/zh-CN/01-system.svg)
+![01 系统总体架构图：输入、检测、故障处理与外部接口](docs/media/zh-CN/01-system.svg)
 
 ## 核心功能
 
