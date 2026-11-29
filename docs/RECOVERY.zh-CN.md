@@ -25,7 +25,7 @@ gcode:
 ![图 8. 有限反馈策略，不是拟合的力—间隙曲线。](media/zh-CN/08-z-feedback.svg)
 
 *图 8. 有限反馈策略，不是拟合的力—间隙曲线。*
-恢复需显式启用、同工具/温度、明确层数、可信模型及实测 resume_gcode 或自定义 RESUME_ACTION。非首层不调 Z；首层还要求 first_layer_z_enabled 与原始归零/高度条件。同步调整兼容 PAUSE_STATE 的 base_position、homing_position、last_position，并核对恢复后原点。默认 +0.02 mm，单任务最多 3 次/0.06 mm，间隔 10 s。比较归一化异常：z_before > 0 且窗口口径可比时，改善率 = 1 − z_after/z_before。绝对峰值不可直接比较。首层两个正常窗口或普通三个完成验证；60 s 超时，低力/无改善/预算耗尽暂停。健康观测 60 s 后重置连续次数，不清零累计或 Z 预算。结束时仅在原点未改变时尝试撤销本模块偏移；崩溃后人工确认。
+恢复需显式启用、同工具/温度、明确层数、可信模型及实测 resume_gcode 或自定义 RESUME_ACTION。非首层不调 Z；首层还要求 first_layer_z_enabled 与原始归零/高度条件。同步调整兼容 PAUSE_STATE 的 base_position、homing_position、last_position，并核对恢复后原点。默认 +0.02 mm，单任务最多 3 次/0.06 mm，间隔 10 s。比较归一化异常：z_before > 0 且窗口口径可比时，改善率 = 1 − z_after/z_before。绝对峰值不可直接比较。首层两个正常窗口或普通三个完成验证；60 s 超时，低力/无改善/预算耗尽暂停。健康观测达到 60 s 且至少三个健康窗口后重置连续次数，不清零累计或 Z 预算。结束时仅在原点未改变时尝试撤销本模块偏移；崩溃后人工确认。
 
 ![图 9. 主要状态转换，运动均须满足条件。](media/zh-CN/09-fsm.svg)
 

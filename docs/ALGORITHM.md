@@ -209,7 +209,7 @@ At the bad-count threshold (default 3), only current HIGH with budget can retry.
 
 $$z_{\mathrm{after}}\le (1-\eta)z_{\mathrm{before}},\qquad \eta=0.15$$
 
-Then return to a fresh fault pause and diagnosis. Initial hard source has no comparable before_z and cannot use this rule for repeated first-layer adjustment. LOW, insufficient improvement/budget and timeout hold or re-enter pause. Hard during verification can enter diagnosis but not automatic recovery. Sustained healthy operation (default 60 s) resets consecutive budgets only, not job totals or Z budget.
+Then return to a fresh fault pause and diagnosis. Initial hard source has no comparable before_z and cannot use this rule for repeated first-layer adjustment. LOW, insufficient improvement/budget and timeout hold or re-enter pause. Hard during verification can enter diagnosis but not automatic recovery. Sustained healthy operation (default 60 s and at least 3 eligible healthy windows) resets consecutive budgets only, not job totals or Z budget.
 
 Manual recovery after repair requires the module-owned acknowledged pause; protection requires fresh samples; unresolved Z transactions block resume. Acknowledged manual resume returns directly to supervised monitoring, not dedicated automatic verification, and does not reset automatic budgets. Native PAUSE/RESUME remain separate. Shutdown, cancel and job end exit the job; a persistent coordinate ledger protects safety, not cross-restart resume.
 
