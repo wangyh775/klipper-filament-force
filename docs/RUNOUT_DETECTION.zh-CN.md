@@ -27,7 +27,7 @@ recover_windows: 2
 probe_retract_mm: 3.0
 probe_extra_prime_mm: 0.2
 probe_spike_g: 50.0
-probe_feedrate: 30.0
+probe_feedrate: 30.0 # mm/s，须验证设备速度
 ```
 
 [模型](FORCE_MODEL.zh-CN.md) · [堵头检测](JAM_DETECTION.zh-CN.md) · [故障生命周期](RECOVERY.zh-CN.md)

@@ -34,7 +34,7 @@ gcode:
 
 恢复额外要求 band/hard 来源（model_validation 不授权）、已知层数、两个可信速度组及全局参考、同活动挤出机、实际温度与目标温度分别距原正目标不超过 10 ℃、heater.can_extrude、实测恢复模板。VERIFYING 期间再次硬超限可诊断但不能自动恢复。首层还要求所有诊断脉冲均值 ≤ first_layer_z_max_force。非首层采用普通次数预算，首层采用独立单任务 Z 预算。
 
-VERIFYING 统计正常窗口及连续异常窗口。NONE 清除异常计数，异常清除正常计数；缺失/未验证参考清除正常计数，短段跳过。异常达 confirm_windows（默认 3）才判断重试：HIGH 且有预算、首层改善足够可重试；LOW 或改善不足停止验证。独立 60 s 超时即使无有效窗口也可暂停。并非每个 FAILED 都发 recovery_failed，亦须查询 recovery_state、recovery_failure。暂停请求不是硬件急停。
+VERIFYING 统计正常窗口及连续异常窗口。NONE 清除异常计数，异常清除正常计数；缺失/未验证参考清除正常计数，短段跳过。异常达 confirm_windows（默认 3）才判断重试：HIGH 且有预算、首层改善足够可重试；LOW 或改善不足停止验证。独立 60 s 超时即使无有效窗口也可暂停。recovery_failed 尽力投递，亦须查询 recovery_state、recovery_failure。暂停请求不是硬件急停。
 
 
 

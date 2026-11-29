@@ -101,7 +101,7 @@
 | `probe_retract_mm` | `3.0` | mm; >0 | 主动耗材存在检查回抽距离。 | ✓ |
 | `probe_extra_prime_mm` | `0.2` | mm; ≥0 | 回抽后额外复进量。 | ✓ |
 | `probe_spike_g` | `50.0` | g; >0 | 耗材存在判断最小受力变化量。 | ✓ |
-| `probe_feedrate` | `30.0` | mm/min; >0 | 主动检查的 G-code F 进给率。 | ✓ |
+| `probe_feedrate` | `30.0` | mm/s; >0 | 主动检查的 E 速度，程序乘60转换为 G-code F。 | ✓ |
 | `event_enabled` | `True` | bool | 启用 Klippy 原生事件和状态日志。 | — |
 | `event_window_s` | `30.0` | s; 1–60 | 事件前受力轨迹保留时长。 | — |
 | `event_max_points` | `512` | count; 16–2048 | 返回受力保峰降采样点数上限。 | — |
@@ -133,7 +133,7 @@ FILAMENT_FORCE_QUERY
 
 SET 为运行时调整，重启后按 CFG 加载。详细日志使用 `filament_force ev=window`（raw_g、mean_g、stdev_g、z、kind、learned、streak、skip 等），同时有 skip、model_validate、trip 等记录。成熟时控制台提示并触发保存；quiet 关闭常规提示但不关闭故障日志。检查 model_state、pending_validation、model_save、model_save_error、window_quality、invalid_windows、Z 所有权。待处理故障不得 RESET。Z 记录异常应人工核对坐标，不能靠删除文件或 ACK 强制继续。
 
-故障暂停与恢复宏详见 [暂停恢复](pause-resume.md)，事件组件见 [事件](events.zh-CN.md)，算法见 [原理](principles.zh-CN.md)。自动恢复允许经过实测的 resume_gcode 或自定义 RESUME_ACTION；强生命周期命令不得递归调用自身动作宏。
+故障暂停与恢复宏详见 [暂停恢复](RECOVERY.zh-CN.md)，事件组件见 [事件](EVENTS.zh-CN.md)，算法见 [原理](JAM_DETECTION.zh-CN.md)。自动恢复允许经过实测的 resume_gcode 或自定义 RESUME_ACTION；强生命周期命令不得递归调用自身动作宏。
 
 
 运行时 SET 列：✓ 表示可通过 FILAMENT_FORCE_SET 调整；— 表示需 CFG/重启。运行时修改指纹参数可能导致保存模型与未修改 CFG 不兼容。采样或历史参数变化可能重建历史；不要重置未解决故障。

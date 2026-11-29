@@ -147,4 +147,4 @@ quiet: False
 
 源码定位: [signal_core.py](../src/filament_force/signal_core.py) · [protection_controller.py](../src/filament_force/protection_controller.py) · [protection.py](../src/filament_force/protection.py) · [force_model.py](../src/filament_force/force_model.py) · [band_detection.py](../src/filament_force/band_detection.py) · [detection_pipeline.py](../src/filament_force/detection_pipeline.py) · [confirmation.py](../src/filament_force/confirmation.py) · [filament_force.py](../src/filament_force/filament_force.py).
 
-[完整配置](CONFIGURATION.zh-CN.md) · [诊断恢复](diagnostic-recovery.zh-CN.md) · [验证报告](H_VALIDATION.md)
+[完整配置](CONFIGURATION.zh-CN.md) · [诊断](DIAGNOSTIC.zh-CN.md) · [恢复](RECOVERY.zh-CN.md) · [验证报告](TESTING.zh-CN.md)
