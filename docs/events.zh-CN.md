@@ -114,6 +114,20 @@ event_window_s: 30.0
 event_max_points: 512
 ```
 
+## 事件目录自动发现
+
+通过标准 Moonraker 状态查询或订阅新增的 event_manifest 字段，可在事件首次发生前读取生产端声明的事件类型与严重等级。无需任何消费方依赖。event_enabled 为 False 时目录为空。已有日志、事件 ID 和原生广播协议不变。新增事件时，在 EVENT_SEVERITIES 中声明即可支持提前发现；未声明的事件仍可在首次进入日志时被消费端发现。
+
+```bash
+curl -s 'http://127.0.0.1:7125/printer/objects/query?filament_force=event_manifest,events'
+```
+
+```json
+{"schema":1,"events":{"pause":{"severity":"warning"},"resume":{"severity":"info"}}}
+```
+
+上面为目录摘录，并非实际事件或打印状态。
+
 ## 投递语义
 
 组件广播首次订阅的保留快照及后续队列变化，在当前 Moonraker 进程按 boot_id、seq 去重。同一进程重连不会重复广播已见事件；Moonraker 重启可能重播最近 16 条事件。消费端应按 event_id 去重，连接后可查询有限历史。首次检测 incident_id=null，后续事件引用其 event_id。序号缺失可记录日志，但无法找回已淘汰数据。这是尽力广播，不提供持久化队列、逐客户端 ACK 或严格一次语义。Klippy 重启清空队列，断线、停机及长时间中断可能丢失事件。本地保护不等待通知投递。

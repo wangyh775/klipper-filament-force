@@ -45,7 +45,7 @@ from .free_air import Diagnosis, FreeAirDiagnostic
 from .recovery import Recovery, RecoveryState
 from .z_ownership import ZOwnership
 from .pause_context import PauseContext
-from .events import EventJournal
+from .events import EventJournal, event_manifest
 from .protection import SampleHealth, StableBaseline
 
 if TYPE_CHECKING:
@@ -1274,6 +1274,7 @@ class FilamentForce:
             "recovery_job_max_attempts": self.auto_resume_job_max_attempts,
             "z_ownership": self._z_ownership.status(),
             "events": self._event_journal.status(),
+            "event_manifest": event_manifest(getattr(self, "event_enabled", False)),
             "recovery_healthy_windows": self._recovery.healthy,
             "recovery_failure": self._recovery.failure,
             "recovery_last_z_score": self._recovery.last_z,
