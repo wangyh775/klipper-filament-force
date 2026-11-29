@@ -61,7 +61,7 @@ MONITORING（监控）→ PREPARING（暂停准备）→ WAITING_DIAGNOSIS（等
 
 覆盖两种检测来源、两套策略、缺少浮空授权、未学习模型、高力/低力/混合/缺样本结果、重试上限、验证超时、取消/重启、过期回调以及模型保留。Z 偏移必须在兼容恢复路径中验证，并避免撤销用户自己的偏移。自动诊断、恢复与首层补偿默认关闭，须先完成 CI 与实机验证。
 
-v0.2 候选版位于 PR #7；自动诊断要求明确安全浮空确认，自动恢复要求显式并实测兼容的 resume_gcode 或自定义 RESUME_ACTION。参见 [中文使用说明](../README.zh-CN.md)、[示例配置](../filament_force.cfg) 与 PR 验证状态。
+v0.2 通过 PR #7 整合至 PR #6；自动诊断要求明确安全浮空确认，自动恢复要求显式并实测兼容的 resume_gcode 或自定义 RESUME_ACTION。参见 [中文使用说明](../README.zh-CN.md)、[示例配置](../filament_force.cfg) 与 PR 验证状态。
 
 稳定健康打印默认 60 秒后重置连续恢复次数，保留单任务累计值。事件协议见 [events.md](events.md)。
 
@@ -77,4 +77,6 @@ flowchart TD
  D -->|无法确认| G["uncertain：人工核对"]
 ```
 
-[配置参数](configuration.zh-CN.md) · [诊断恢复](diagnostic-recovery.zh-CN.md) · [模块架构](algorithm-boundaries.zh-CN.md) · [H validation](H_VALIDATION.md)
+[配置参数](CONFIGURATION.zh-CN.md) · [诊断恢复](diagnostic-recovery.zh-CN.md) · [模块架构](algorithm-boundaries.zh-CN.md) · [H validation](H_VALIDATION.md)
+
+物理解释、脉冲时序图及详细门控见[恢复手册](RECOVERY.zh-CN.md)。

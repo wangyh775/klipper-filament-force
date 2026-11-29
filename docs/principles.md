@@ -112,4 +112,4 @@ Default step 0.02 mm, max three and 0.06 mm total. Verify positive gap direction
 
 Candidate 0ef48ecf passed 218 automated tests including 14 differential cases. Actual printer validation remains outstanding. No rebound detector, multivariate model or MPC is implemented.
 
-[Configuration](configuration.md) · [Diagnosis](diagnostic-recovery.md) · [Architecture](algorithm-boundaries.md) · [H validation](H_VALIDATION.md)
+[Configuration](CONFIGURATION.md) · [Diagnosis](diagnostic-recovery.md) · [Architecture](algorithm-boundaries.md) · [H validation](H_VALIDATION.md)

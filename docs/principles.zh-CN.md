@@ -112,4 +112,4 @@ flowchart TD
 
 候选版 0ef48ecf 已通过 218 项自动化测试（含 14 组差分测试）。实机验收仍未完成。没有新增回弹检测、多变量模型或 MPC。
 
-[配置参数](configuration.zh-CN.md) · [诊断恢复](diagnostic-recovery.zh-CN.md) · [模块架构](algorithm-boundaries.zh-CN.md) · [H validation](H_VALIDATION.md)
+[配置参数](CONFIGURATION.zh-CN.md) · [诊断恢复](diagnostic-recovery.zh-CN.md) · [模块架构](algorithm-boundaries.zh-CN.md) · [H validation](H_VALIDATION.md)

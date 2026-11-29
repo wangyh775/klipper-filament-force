@@ -6,7 +6,12 @@
 
 ## 文档导航
 
-[完整配置参考](docs/configuration.zh-CN.md) · [图解原理](docs/principles.zh-CN.md) · [模块架构](docs/algorithm-boundaries.zh-CN.md) · [诊断恢复](docs/diagnostic-recovery.zh-CN.md) · [H validation](docs/H_VALIDATION.md)
+[完整配置参考](docs/CONFIGURATION.zh-CN.md) · [图解原理](docs/principles.zh-CN.md) · [模块架构](docs/algorithm-boundaries.zh-CN.md) · [诊断恢复](docs/diagnostic-recovery.zh-CN.md) · [H validation](docs/H_VALIDATION.md)
+
+工程手册：[安装](docs/INSTALL.zh-CN.md) · [用户手册](docs/USER_GUIDE.zh-CN.md) · [算法详解](docs/ALGORITHM.zh-CN.md) · [架构手册](docs/ARCHITECTURE.zh-CN.md) · [恢复门控与图集](docs/RECOVERY.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [验收](docs/TESTING.zh-CN.md) · [事件协议](docs/events.zh-CN.md) · [更新记录](CHANGELOG.md)
+
+![系统与外部观察（示意）](docs/media/zh-CN/01-system.svg)
+
 
 ![受力统计阈值示意（非实测）](docs/media/force-bands.zh-CN.svg)
 
@@ -44,7 +49,7 @@ cd klipper-filament-force
 ./install.sh ~/klipper
 ```
 
-如果 Kalico 实际源码目录为 ~/kalico，则执行 `./install.sh ~/kalico`。安装器建立从 `klippy/extras/filament_force/` 到仓库 `src/filament_force/` 的符号链接，清理缓存，交互询问是否复制配置与重启服务。已有配置不会覆盖；不需要 pip 安装。v0.2 框架候选版位于 PR #7（refactor/filament-force-framework），尚未完成实机验收。
+如果 Kalico 实际源码目录为 ~/kalico，则执行 `./install.sh ~/kalico`。安装器建立从 `klippy/extras/filament_force/` 到仓库 `src/filament_force/` 的符号链接，清理缓存，交互询问是否复制配置与重启服务。已有配置不会覆盖；不需要 pip 安装。v0.2 框架通过 PR #7 整合至 PR #6，尚未完成实机验收；以实际部署提交为准。
 
 在 printer.cfg 中加入：
 

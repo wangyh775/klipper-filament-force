@@ -6,13 +6,18 @@
 
 [简体中文](README.zh-CN.md) | English
 
-A modular load-cell-based extrusion fault detection, diagnosis and bounded recovery framework for Klipper/Kalico. The v0.2 candidate is PR #7; hardware qualification remains outstanding.
+A modular load-cell-based extrusion fault detection, diagnosis and bounded recovery framework for Klipper/Kalico. The v0.2 framework was integrated into PR #6 via PR #7; hardware qualification remains outstanding.
 
 Needs `[load_cell_probe]` or `[load_cell]` (Kalico or Klipper).
 
 ## Documentation
 
-[Configuration reference](docs/configuration.md) · [Illustrated principles](docs/principles.md) · [Module architecture](docs/algorithm-boundaries.md) · [Diagnosis and recovery](docs/diagnostic-recovery.md) · [H validation](docs/H_VALIDATION.md)
+[Configuration reference](docs/CONFIGURATION.md) · [Illustrated principles](docs/principles.md) · [Module architecture](docs/algorithm-boundaries.md) · [Diagnosis and recovery](docs/diagnostic-recovery.md) · [H validation](docs/H_VALIDATION.md)
+
+Engineering handbook: [Installation](docs/INSTALL.md) · [User guide](docs/USER_GUIDE.md) · [Detailed algorithm](docs/ALGORITHM.md) · [Architecture handbook](docs/ARCHITECTURE.md) · [Recovery gates and diagrams](docs/RECOVERY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Acceptance](docs/TESTING.md) · [Event protocol](docs/events.md) · [Changelog](CHANGELOG.md)
+
+![System and external observation (schematic)](docs/media/en/01-system.svg)
+
 
 ![Synthetic force bands (not measured)](docs/media/force-bands.svg)
 
@@ -61,7 +66,7 @@ is not `~/klipper` (e.g. `./install.sh ~/kalico`). The script can copy
 Restart Klipper when no print is running. The installer preserves an existing CFG;
 merge new options manually. To update, run `git pull --ff-only` in the plugin
 repository, rerun `./install.sh` with the same firmware path, then restart.
-The v0.2 candidate is on refactor/filament-force-framework (PR #7), not main.
+For the v0.2 integration history see PR #6 and PR #7. Check the deployed revision with git log -1.
 
 Moonraker update manager:
 
