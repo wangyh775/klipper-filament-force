@@ -2,7 +2,7 @@
 
 English | [简体中文](USER_GUIDE.zh-CN.md) · [Home](../README.md)
 
-> Reference: main commit 25b359b. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
 
 ## Commissioning
 
@@ -45,7 +45,7 @@ Merge only the relevant options into the existing section; do not duplicate [fil
 | Non-first-layer automatic recovery | True | True | True | False |
 | Full feedback | True | True | True | True |
 
-For profiles 2–4 set a measured positive diagnostic_force_limit below device capability and qualify 3 mm/s pulse flow (or configure a tested speed). Profile 2: PAUSE, verified park, then FILAMENT_FORCE_DIAGNOSE CLEARANCE=1; expect a diagnostic result while paused. Profile 3: qualify the machine-specific preparation hook, which must call M400 then FILAMENT_FORCE_DIAG_READY CLEARANCE=1 only after physically safe park. Configure nonempty resume_gcode which calls the actual underlying resume path. Profile 4 additionally validates PAUSE_STATE, positive gap direction, axis limits, current_layer=1 and offset cleanup. Qualify recovery with supervised prints before enabling unattended actions. With first_layer_z_enabled=False, a layer-1 diagnosis remains paused, not ordinary auto-resume.
+For profiles 2–4 set a measured positive diagnostic_force_limit below device capability and qualify 3 mm/s pulse flow (or configure a tested speed). Profile 2: PAUSE, verified park, then FILAMENT_FORCE_DIAGNOSE CLEARANCE=1; expect a diagnostic result while paused. Profile 3: qualify the machine-specific preparation hook, which must call M400 then FILAMENT_FORCE_DIAG_READY CLEARANCE=1 only after physically safe park. Configure a validated resume_gcode or custom RESUME_ACTION which calls the actual underlying resume path. Profile 4 additionally validates PAUSE_STATE, positive gap direction, axis limits, current_layer=1 and offset cleanup. Qualify recovery with supervised prints before enabling unattended actions. With first_layer_z_enabled=False, a layer-1 diagnosis remains paused, not ordinary auto-resume.
 
 Illustrative template interface (comments are deliberate placeholders, not a runnable motion solution):
 
@@ -102,11 +102,4 @@ FILAMENT_FORCE_SUPPRESS_END
 
 ## Resume
 
-If your `RESUME` wrapper does extra work:
-
-```gcode
-{% if printer.filament_force.pending_recheck|int == 1 %}
-    FILAMENT_FORCE_RESUME
-{% endif %}
-```
-
+Use native RESUME for ordinary pauses. Resolve the cause of an acknowledged module-owned fault before calling FILAMENT_FORCE_RESUME. The underlying resume hook must not call the lifecycle command recursively. See [pause/resume](pause-resume.md).

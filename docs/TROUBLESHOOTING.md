@@ -2,7 +2,7 @@
 
 English | [简体中文](TROUBLESHOOTING.zh-CN.md) · [Home](../README.md)
 
-> Reference: main commit 25b359b. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
 
 | Symptom | Check / action |
 |---|---|
@@ -18,3 +18,6 @@ English | [简体中文](TROUBLESHOOTING.zh-CN.md) · [Home](../README.md)
 Collect FILAMENT_FORCE_QUERY, klippy.log and configuration before changing thresholds. Debug logs: FILAMENT_FORCE_SET DEBUG_LOG=1. Do not disable hard protection to investigate.
 
 A cold-start or reset history is not independently healthy. Preserve existing data until the fault is understood; see [commissioning](USER_GUIDE.md#advanced-calibration-and-false-alarms).
+
+
+Inspect window quality, stream health, protection and Z ownership; never delete an unresolved ledger.
