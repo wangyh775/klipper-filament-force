@@ -70,13 +70,9 @@ $$x_k=\frac{1}{N_k}\sum_{i\in k}|R_i-F_0|,\qquad \bar v_k=\frac{\sum_{j\in k}v_j
 
 E means commanded filament travel, not XY path length or measured melt output. The host polls E at 250 ms by default. Once the accumulated eligible E distance reaches 7 mm, emit one feature and reset the entire accumulator; the overshoot is not carried forward. Successive completed evaluation windows are non-overlapping, not a sliding 7 mm window. Retract and matching unretract are excluded; long idle clears partial windows; the first post-idle window shorter than min_learn_s is skipped for both learning and scoring. Continuous extrusion is not skipped merely for a short duration. Sample count, gap and coverage must qualify; an empty window produces no score.
 
-### 3.4 Extrusion-force model
+### 3.4 Model reference
 
-For each tool, assign the distance-weighted E speed to one bin with edges 1, 2, 4, 7 mm/s. Maintain a bounded FIFO of admitted window features for each bin; default capacity 16 and count maturity 5. No interpolation across neighboring bins. The model represents statistical force versus E speed, not an analytical temperature/flow/pressure model. Use population standard deviation.
-
-$$\mu_b=\frac1m\sum_{j=1}^{m}x_j,\qquad \sigma_b=\sqrt{\frac1m\sum_{j=1}^{m}(x_j-\mu_b)^2}$$
-
-Before model updates, existing mature speed-bin and global runout references gate admission. Once mature, only normal windows at or above 90% of that reference's mean are admitted. HIGH is scored after the speed-bin update (including a newly matured bin); global LOW follows. Initial admission depends on valid, supervised healthy data and applicable cross-reference gates; five samples does not prove convergence. No independent acceleration, corner, layer or rebound features are implemented.
+Use the mature assigned speed-bin reference (no interpolation). Rolling FIFO, admission, persistence and restart validation: [Extrusion-force model](FORCE_MODEL.md). HIGH uses the post-update reference; initial learning requires supervised healthy printing.
 
 ### 3.5 HIGH score and consecutive confirmation
 
