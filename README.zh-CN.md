@@ -39,6 +39,46 @@
 
 绝对力与统计检测路径汇入统一故障生命周期；事件转发独立于本地保护。 详见 [系统架构](docs/ARCHITECTURE.zh-CN.md)。
 
+## 项目结构
+
+```text
+.
+├── src/
+│   ├── filament_force/            # Klippy 运行时核心包
+│   │   ├── signal_core.py         # 受力采样、基准与特征
+│   │   ├── force_model.py         # 按工具及速度分组的学习模型
+│   │   ├── detection_pipeline.py  # 统计评分与检测协调
+│   │   ├── fault_controller.py    # 故障暂停与动作生命周期
+│   │   ├── diagnostic_controller.py
+│   │   ├── recovery_controller.py
+│   │   ├── protection_controller.py
+│   │   └── ...                   # 策略、状态、持久化及辅助模块
+│   └── filament_force_events.py  # 可选 Moonraker 事件组件
+├── filament_force.cfg            # Klipper 示例配置与动作钩子
+├── install.py                    # 安装器
+├── install.sh                    # Shell 安装入口
+├── docs/
+│   ├── ALGORITHM.md / .zh-CN.md
+│   ├── ARCHITECTURE.md / .zh-CN.md
+│   ├── CONFIGURATION.md / .zh-CN.md
+│   ├── ...                       # 诊断、恢复、事件与用户手册
+│   ├── examples/                 # 事件载荷示例
+│   └── media/
+│       ├── en/                   # 英文 SVG 图
+│       ├── zh-CN/                # 中文 SVG 图
+│       └── icons/
+├── tests/                        # 单元、集成与故障注入测试
+├── .github/workflows/            # CI 工作流
+├── pyproject.toml
+├── uv.lock
+├── CHANGELOG.md
+├── README.md
+├── README.zh-CN.md
+└── LICENSE
+```
+
+Klippy 核心包负责本地采集、检测、保护与恢复；Moonraker 组件仅提供可选事件桥接，不是本地故障处理的运行依赖。配置示例位于仓库根目录，中英文算法、操作及集成手册位于 `docs/`。
+
 ## 文档导航
 
 <table>
@@ -67,13 +107,39 @@ cd klipper-filament-force
 
 如果固件源码位于其他目录，请替换路径。详见 [安装与升级](docs/INSTALL.zh-CN.md)。
 
-**2. 添加配置**
+**2. 配置**
 
-在 printer.cfg 中添加尚未包含的配置段；仅按需合并 [示例 CFG](filament_force.cfg)，勿覆盖现有机器配置。
+安装器在交互模式下可以询问是否将 `filament_force.cfg` 复制到 `~/printer_data/config/`。如果没有选择复制、目标目录尚不存在，或安装过程为非交互模式，请手动复制示例文件（若打印机使用其他配置目录，请替换路径）：
+
+```bash
+mkdir -p ~/printer_data/config
+cp -n ./filament_force.cfg ~/printer_data/config/filament_force.cfg
+```
+
+`cp -n` 不会覆盖已有文件。检查复制后的 `filament_force.cfg`，尤其是 `sensor` 对象及机器相关参数。如果现有配置已经包含 `[filament_force]`，应合并所需参数，不要重复定义配置段。在实际使用的 `printer.cfg` 中加入：
 
 ```ini
 [include filament_force.cfg]
 ```
+
+示例配置文件还提供两个可选的弱定义执行钩子。某个宏段不定义或保持注释，就使用该动作的原生默认实现。只有需要将模块的故障暂停/恢复适配到机器专用宏时，才需要定义：
+
+```ini
+[gcode_macro FILAMENT_FORCE_PAUSE_ACTION]
+gcode:
+    PAUSE
+
+[gcode_macro FILAMENT_FORCE_RESUME_ACTION]
+gcode:
+    RESUME {("VELOCITY=" ~ params.VELOCITY) if "VELOCITY" in params else ""}
+```
+
+- `FILAMENT_FORCE_PAUSE_ACTION` 是模块请求故障暂停时调用的底层执行动作。示例委托给原生 `PAUSE`；模块随后会检查打印机是否确实进入暂停状态，确认后才记录暂停所有权。宏可读取传入的 `REASON`，用于按故障类型分支或记录日志。
+- `FILAMENT_FORCE_RESUME_ACTION` 是模块故障恢复路径调用的底层执行动作。它接收 `MODE`、`REASON` 和可选的 `VELOCITY`；示例仅在传入速度时转发该参数，然后调用原生 `RESUME`。
+- 保留 `FILAMENT_FORCE_PAUSE` 和 `FILAMENT_FORCE_RESUME` 作为模块生命周期入口。不要在对应的 `*_ACTION` 钩子中递归调用生命周期命令；尤其是 `FILAMENT_FORCE_RESUME_ACTION` 应调用真正的底层恢复路径，而不是再次调用 `FILAMENT_FORCE_RESUME`。
+- 如果没有定义 `FILAMENT_FORCE_RESUME_ACTION`，默认恢复动作会优先执行已配置的 `resume_gcode` 模板，否则调用原生 `RESUME`。一旦定义自定义 `FILAMENT_FORCE_RESUME_ACTION`，它就替代默认实现，`resume_gcode` 不会再被自动执行；如果仍需要机器专用的恢复宏，应在自定义动作中显式调用。
+
+两个钩子彼此独立：可以只自定义暂停、只自定义恢复、同时自定义，或都不定义。完成机器专用运动路径和安全条件验证前，保持二次诊断、自动恢复及首层 Z 补偿关闭。
 
 **3. 检查运行状态**
 

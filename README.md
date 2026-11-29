@@ -39,6 +39,46 @@ Runs inside Klippy, with no MCU rebuild or external monitoring service required.
 
 The hard-force and statistical detection paths converge on a shared fault lifecycle; event forwarding is observational and independent of local protection. See [system architecture](docs/ARCHITECTURE.md).
 
+## Project structure
+
+```text
+.
+├── src/
+│   ├── filament_force/            # Klippy runtime package
+│   │   ├── signal_core.py         # Force samples, baseline and features
+│   │   ├── force_model.py         # Per-tool, per-speed learned references
+│   │   ├── detection_pipeline.py  # Statistical scoring and coordination
+│   │   ├── fault_controller.py    # Fault pause and action lifecycle
+│   │   ├── diagnostic_controller.py
+│   │   ├── recovery_controller.py
+│   │   ├── protection_controller.py
+│   │   └── ...                   # Policies, state, persistence and helpers
+│   └── filament_force_events.py  # Optional Moonraker event component
+├── filament_force.cfg            # Klipper example configuration and hooks
+├── install.py                    # Installer
+├── install.sh                    # Shell entrypoint
+├── docs/
+│   ├── ALGORITHM.md / .zh-CN.md
+│   ├── ARCHITECTURE.md / .zh-CN.md
+│   ├── CONFIGURATION.md / .zh-CN.md
+│   ├── ...                       # Diagnosis, recovery, events and user guides
+│   ├── examples/                 # Event payload examples
+│   └── media/
+│       ├── en/                   # English SVG diagrams
+│       ├── zh-CN/                # Chinese SVG diagrams
+│       └── icons/
+├── tests/                        # Unit, integration and fault-injection tests
+├── .github/workflows/            # CI
+├── pyproject.toml
+├── uv.lock
+├── CHANGELOG.md
+├── README.md
+├── README.zh-CN.md
+└── LICENSE
+```
+
+The Klippy package owns local sensing, detection, protection and recovery. The Moonraker component is an optional event bridge; it is not required for local fault handling. Configuration examples live at the repository root, while the bilingual algorithm, operation and integration references live under `docs/`.
+
 ## Documentation
 
 <table>
@@ -69,11 +109,37 @@ If the firmware checkout is elsewhere, change the path. See [installation and up
 
 **2. Configure**
 
-Add the include to printer.cfg if absent. Merge only necessary settings from the [example CFG](filament_force.cfg); never overwrite the existing machine configuration.
+The installer can offer to copy `filament_force.cfg` into `~/printer_data/config/` when run interactively. If you decline, the destination does not exist, or installation is non-interactive, copy the example manually (change the path if your printer uses a different config directory):
+
+```bash
+mkdir -p ~/printer_data/config
+cp -n ./filament_force.cfg ~/printer_data/config/filament_force.cfg
+```
+
+`cp -n` leaves an existing file untouched. Review the copied `filament_force.cfg`, especially the `sensor` object and any machine-specific settings. If you already have a `[filament_force]` section, merge the required options instead of creating a duplicate. Add this include to your actual `printer.cfg`:
 
 ```ini
 [include filament_force.cfg]
 ```
+
+The example file also contains two optional weak execution hooks. Leave either macro section absent/commented to use that action's native default. Define them only when you need to adapt the module-owned fault pause/resume to machine-specific macros:
+
+```ini
+[gcode_macro FILAMENT_FORCE_PAUSE_ACTION]
+gcode:
+    PAUSE
+
+[gcode_macro FILAMENT_FORCE_RESUME_ACTION]
+gcode:
+    RESUME {("VELOCITY=" ~ params.VELOCITY) if "VELOCITY" in params else ""}
+```
+
+- `FILAMENT_FORCE_PAUSE_ACTION` is the low-level action called by the module when it requests a fault-owned pause. The example delegates to native `PAUSE`; the module checks that the printer actually became paused before acknowledging ownership. It receives `REASON` if your macro needs to branch or log by fault type.
+- `FILAMENT_FORCE_RESUME_ACTION` is the low-level action called by the module's fault-recovery path. It receives `MODE`, `REASON`, and optional `VELOCITY`; the example forwards `VELOCITY` only when supplied and then invokes native `RESUME`.
+- Keep `FILAMENT_FORCE_PAUSE` and `FILAMENT_FORCE_RESUME` as the module lifecycle entrypoints. Do not call either lifecycle command recursively from its own `*_ACTION` hook; in particular, `FILAMENT_FORCE_RESUME_ACTION` must call the underlying resume path, not `FILAMENT_FORCE_RESUME`.
+- If `FILAMENT_FORCE_RESUME_ACTION` is not defined, the default resume action uses the configured `resume_gcode` template when present, otherwise native `RESUME`. Defining a custom `FILAMENT_FORCE_RESUME_ACTION` replaces that default, so `resume_gcode` is not automatically run; call your intended machine-specific resume macro explicitly if you still need it.
+
+The two hooks are independent: you can customize pause, resume, both, or neither. Keep diagnosis, automatic recovery and first-layer Z correction disabled until their machine-specific motion and safety conditions have been validated.
 
 **3. Check status**
 
