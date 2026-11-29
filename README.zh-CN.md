@@ -58,8 +58,6 @@
 ├── install.py                    # 安装器
 ├── install.sh                    # Shell 安装入口
 ├── docs/
-│   ├── ALGORITHM.md
-│   ├── ALGORITHM.zh-CN.md
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE.zh-CN.md
 │   ├── CONFIGURATION.md
@@ -87,7 +85,7 @@ Klippy 核心包负责本地采集、检测、保护与恢复；Moonraker 组件
 <table>
   <tr>
     <td width="50%" valign="top"><p><strong>安装与使用</strong></p><ul><li><a href="docs/INSTALL.zh-CN.md">安装与升级</a></li><li><a href="docs/CONFIGURATION.zh-CN.md">配置参数手册</a></li><li><a href="docs/USER_GUIDE.zh-CN.md">用户操作与命令</a></li><li><a href="docs/TROUBLESHOOTING.zh-CN.md">故障排查</a></li></ul></td>
-    <td width="50%" valign="top"><p><strong>检测算法</strong></p><ul><li><a href="docs/ALGORITHM.zh-CN.md"><strong>完整算法原理</strong></a></li><li><a href="docs/FORCE_MODEL.zh-CN.md">挤出力模型与学习</a></li><li><a href="docs/JAM_DETECTION.zh-CN.md">首次堵头检测</a></li><li><a href="docs/RUNOUT_DETECTION.zh-CN.md">断料检测</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>检测算法</strong></p><ul><li><a href="docs/FORCE_MODEL.zh-CN.md">挤出力模型与学习</a></li><li><a href="docs/JAM_DETECTION.zh-CN.md">首次堵头检测</a></li><li><a href="docs/RUNOUT_DETECTION.zh-CN.md">断料检测</a></li></ul></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><p><strong>诊断与恢复</strong></p><ul><li><a href="docs/DIAGNOSTIC.zh-CN.md">浮空二次诊断</a></li><li><a href="docs/RECOVERY.zh-CN.md">故障恢复与首层补偿</a></li><li><a href="docs/PROTECTION.zh-CN.md">独立安全保护</a></li></ul></td>

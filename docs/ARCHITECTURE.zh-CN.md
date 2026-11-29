@@ -111,7 +111,7 @@ filament_force 是运行于 Klippy 主机侧的挤出异常监测与有限故障
 
 ## 8. 技术文档索引
 
-算法完整推导见[完整算法原理](ALGORITHM.zh-CN.md)。专项细节分别见[挤出力模型](FORCE_MODEL.zh-CN.md)、[堵头检测](JAM_DETECTION.zh-CN.md)、[断料检测](RUNOUT_DETECTION.zh-CN.md)、[浮空诊断](DIAGNOSTIC.zh-CN.md)、[故障恢复](RECOVERY.zh-CN.md)、[独立保护](PROTECTION.zh-CN.md)、[配置](CONFIGURATION.zh-CN.md)及[测试](TESTING.zh-CN.md)。
+数学推导、判定条件及配置分别见[挤出力模型](FORCE_MODEL.zh-CN.md)、[堵头检测](JAM_DETECTION.zh-CN.md)、[断料检测](RUNOUT_DETECTION.zh-CN.md)、[浮空诊断](DIAGNOSTIC.zh-CN.md)、[故障恢复](RECOVERY.zh-CN.md)、[独立保护](PROTECTION.zh-CN.md)、[配置](CONFIGURATION.zh-CN.md)及[测试](TESTING.zh-CN.md)。
 
 <details>
 <summary>开发参考：源码职责定位</summary>

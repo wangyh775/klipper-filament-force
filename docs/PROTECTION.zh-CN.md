@@ -1,6 +1,6 @@
 # 独立安全保护机制
 
-简体中文 | [English](PROTECTION.md) · [首页](../README.zh-CN.md) · [完整算法原理](ALGORITHM.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
+简体中文 | [English](PROTECTION.md) · [首页](../README.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
 
 > 当前 v0.2；配图为示意，实机验收待完成。
 
@@ -13,6 +13,12 @@
 ## 采样及基准质量
 
 拒绝非有限、非递增时间戳，及相对 MCU 估计打印时间过旧或超前0.1 s以上样本（可用时）。主机单调时间计算到达年龄。稳定空闲基准至少5点、时长≥baseline_time、极差≤baseline_max_span_g、相邻间隔≤0.1 s；违规重置。完成E窗样本数≥window_min_samples、间隔≤window_max_sample_gap_s、观测跨度+轮询+sample_max_age_s≥E窗时长。属于保守覆盖而非严格运动同步。默认间隔超0.05 s中断硬力计时。无效窗清证据并冻结学习/验证；连续 confirm_windows 个无效窗排队保护。空窗无评分。基准超时限制而不消除盲区。
+
+合格空闲样本的受力基准采用算术均值：
+
+$F_0=\frac1{n_0}\sum_{i=1}^{n_0} F_i,\qquad \max(F_i)-\min(F_i)\le B_0$
+
+$B_0$ 为 baseline_max_span_g（默认 100 gf）。正常布防后在首次有效正向 E 之前建立并锁定基准；不在打印载荷下重新去皮。若 MCU 估计时间可用，估计时间减样本时间必须位于 $[-0.1,\text{sample\_max\_age\_s}]$ s；主机断流计时独立，不能直接混减两种时钟。
 
 ```ini
 sensor_timeout_s: 2.0

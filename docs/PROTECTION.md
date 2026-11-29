@@ -1,6 +1,6 @@
 # Independent safety protection
 
-English | [简体中文](PROTECTION.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
+English | [简体中文](PROTECTION.zh-CN.md) · [Home](../README.md) · [System architecture](ARCHITECTURE.md)
 
 > Current v0.2; diagrams are schematic, hardware qualification outstanding.
 
@@ -13,6 +13,12 @@ Watchdog runs when enabled and actually printing; acknowledged pause exempt, exp
 ## Sample and baseline qualification
 
 Reject nonfinite/nonadvancing timestamps and samples older than sample_max_age_s or >0.1 s ahead of estimated MCU print time when available. Host monotonic time measures delivery age. Stable idle baseline needs ≥5 samples, duration ≥baseline_time, span ≤baseline_max_span_g, adjacent gap ≤0.1 s. Violations reset. Completed E window requires count ≥window_min_samples, gap ≤window_max_sample_gap_s, observed span + poll interval + sample_max_age_s ≥ E-window duration. Conservative coverage, not exact motion synchronization. Gap >0.05 s breaks hard dwell. Invalid windows clear evidence, freeze learning/verification; confirm_windows consecutive invalid windows queue protection. Empty windows produce no score. Baseline timeout bounds but does not remove blind interval.
+
+The arithmetic mean of qualified idle samples establishes the force reference:
+
+$F_0=\frac1{n_0}\sum_{i=1}^{n_0} F_i,\qquad \max(F_i)-\min(F_i)\le B_0$
+
+$B_0$ is baseline_max_span_g (default 100 gf). Establish and lock the reference after arming and before the first eligible forward E; do not retare under printing load. If estimated MCU print time is available, estimated time minus sample time must be within $[-0.1,\text{sample\_max\_age\_s}]$ s. Host delivery timing is independent; do not directly subtract the two clocks.
 
 ```ini
 sensor_timeout_s: 2.0

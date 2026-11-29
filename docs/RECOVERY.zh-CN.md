@@ -1,6 +1,6 @@
 # 故障暂停、恢复及首层 Z 补偿
 
-简体中文 | [English](RECOVERY.md) · [首页](../README.zh-CN.md) · [完整算法原理](ALGORITHM.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
+简体中文 | [English](RECOVERY.md) · [首页](../README.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
 
 > 当前 v0.2 实现；配图均为示意，实机验收仍待完成。
 
@@ -39,6 +39,14 @@ VERIFYING 统计正常窗口及连续异常窗口。NONE 清除异常计数，�
 
 
 自动恢复还需明确浮空、兼容诊断及可信参考；见 [诊断](DIAGNOSTIC.zh-CN.md).
+
+首层固定步长及再次补偿的定量条件（默认值）：
+
+$\Delta Z=0.02\ \mathrm{mm},\qquad Z_{\mathrm{sum}}+\Delta Z\le0.06\ \mathrm{mm}$
+
+$z_{\mathrm{after}}\le(1-\eta)z_{\mathrm{before}},\qquad \eta=0.15,\quad z_{\mathrm{before}}>0$
+
+初次硬力来源不具有可比的 before_z，不能据此自动重复首层补偿。自动验证期间冻结学习，缺失或待校验参考、无效窗清除证据；相邻观测间隔非正或超过 confirm_max_gap_s 时清除证据。人工排故后，经模块恢复入口确认实际恢复即返回监督监测，不进入自动专用验证。停机、取消或任务结束退出当前任务，不支持跨重启续打。
 
 ## 恢复前基准与次数预算
 

@@ -1,6 +1,6 @@
 # 浮空二次诊断
 
-简体中文 | [English](DIAGNOSTIC.md) · [首页](../README.zh-CN.md) · [完整算法原理](ALGORITHM.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
+简体中文 | [English](DIAGNOSTIC.md) · [首页](../README.zh-CN.md) · [系统架构](ARCHITECTURE.zh-CN.md)
 
 > 当前 v0.2 实现；配图均为示意，实机验收仍待完成。
 
@@ -25,6 +25,16 @@
 
 第 j 个脉冲均值 m_j = 名义区间中间 60% 样本的 |Fᵢ−F_idle| 平均值；峰值 p_j 为捕获脉冲样本的最大绝对偏差。可用学习参考要求 μ、σ 有限，μ > min_delta_g > 0、σ ≥ 0、high_sigma > 0。诊断下界为 max(min_delta_g, L_low)，须满足 0 < 下界 < H < 安全上限，不截断 H。不满足时人工范围可分类，但不能授权自动恢复。短脉冲与打印滑动窗口统计量不等价，跨组使用是待实机验证的工程假设。基准 0.8 s，名义脉冲至少 0.5 s，每次 M400 后等待 0.3 s；实际运动由规划器决定。
 
+
+设诊断速度为 $v_d$、配置最小脉冲长度为 $l_{\min}$，名义脉冲区间为 $[a_j,b_j]$，其中段样本集合为 $\mathcal I_j$：
+
+$l_d=\max(l_{\min},0.5v_d),\qquad T_p=l_d/v_d$
+
+$m_j=\frac1{|\mathcal I_j|}\sum_{i\in\mathcal I_j}|F_i-F_{\mathrm{idle}}|,\qquad p_j=\max_{\mathrm{captured}}|F_i-F_{\mathrm{idle}}|$
+
+$F_{\mathrm{cap}}=\min(\text{diagnostic\_force\_limit},F_{\max}),\qquad L_d=\max(\delta,D),\quad U_d=H$
+
+其中 $D$、$H$ 分别为参考模型 LOW 和 HIGH 阈值（见[断料](RUNOUT_DETECTION.zh-CN.md)与[堵头检测](JAM_DETECTION.zh-CN.md)）。模型范围要求 $0<L_d<U_d<F_{\mathrm{cap}}$。全部均值严格大于 $U_d$ 为高阻力、严格小于 $L_d$ 为低力、均处于闭区间 $[L_d,U_d]$ 为受力兼容；混合结果不确定。峰值安全上限优先。诊断还要求同工具、允许挤出，实际与目标温度分别距原正目标不超过 10 ℃。
 
 ## 配置与操作
 

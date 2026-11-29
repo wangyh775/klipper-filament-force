@@ -111,7 +111,7 @@ See [user guide](USER_GUIDE.md), [recovery](RECOVERY.md) and [events](EVENTS.md)
 
 ## 8. Technical references
 
-See [complete algorithm](ALGORITHM.md) for the mathematical and execution sequence. Specialized details: [force model](FORCE_MODEL.md), [jam detection](JAM_DETECTION.md), [runout detection](RUNOUT_DETECTION.md), [diagnosis](DIAGNOSTIC.md), [recovery](RECOVERY.md), [protection](PROTECTION.md), [configuration](CONFIGURATION.md), [testing](TESTING.md).
+For mathematical derivations, detection criteria and configuration, see [force model](FORCE_MODEL.md), [jam detection](JAM_DETECTION.md), [runout detection](RUNOUT_DETECTION.md), [diagnosis](DIAGNOSTIC.md), [recovery](RECOVERY.md), [protection](PROTECTION.md), [configuration](CONFIGURATION.md), [testing](TESTING.md).
 
 <details>
 <summary>Developer reference: source responsibilities</summary>

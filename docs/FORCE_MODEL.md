@@ -1,6 +1,6 @@
 # Extrusion-force model and learning
 
-English | [简体中文](FORCE_MODEL.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
+English | [简体中文](FORCE_MODEL.zh-CN.md) · [Home](../README.md) · [System architecture](ARCHITECTURE.md)
 
 > Current v0.2; diagrams are schematic, hardware qualification outstanding.
 
@@ -20,13 +20,27 @@ $$x_k=\frac{1}{N_k}\sum_{i\in k}|R_i-F_0|,\qquad \bar v_k=\frac{\sum_{j\in k}v_j
 
 E means commanded filament travel, not XY path length or measured melt output. The host polls E at 250 ms by default. Once the accumulated eligible E distance reaches 7 mm, emit one feature and reset the entire accumulator; the overshoot is not carried forward. Successive completed evaluation windows are non-overlapping, not a sliding 7 mm window. Retract and matching unretract are excluded; long idle clears partial windows; the first post-idle window shorter than min_learn_s is skipped for both learning and scoring. Continuous extrusion is not skipped merely for a short duration. Sample count, gap and coverage must qualify; an empty window produces no score.
 
+### Effective forward E
+
+Let $\Delta E_j=E_j-E_{j-1}$ be the difference between consecutive polled past commanded E positions and $q_{j-1}$ the outstanding retraction distance. The effective advance and remaining debt are
+
+$
+(\Delta E_j^+,q_j)=
+\begin{cases}
+(0,q_{j-1}-\Delta E_j), & \Delta E_j<0\\
+(\max(0,\Delta E_j-q_{j-1}),\max(0,q_{j-1}-\Delta E_j)), & \Delta E_j\ge0
+\end{cases}
+$
+
+Effective speed is $\Delta E_j^+/\max(u_j-u_{j-1},10^{-6})$, with host monotonic time $u_j$. Default speed below 0.5 mm/s is idle; idle over 0.3 s resets the partial window, as does retraction immediately. Only the first post-idle window uses the 1.5 s short-window gate. See [protection](PROTECTION.md) for baseline and sample quality.
+
 ## Extrusion-force model
 
 For each tool, assign the distance-weighted E speed to one bin with edges 1, 2, 4, 7 mm/s. Maintain a bounded FIFO of admitted window features for each bin; default capacity 16 and count maturity 5. No interpolation across neighboring bins. The model represents statistical force versus E speed, not an analytical temperature/flow/pressure model. Use population standard deviation.
 
 $$\mu_b=\frac1m\sum_{j=1}^{m}x_j,\qquad \sigma_b=\sqrt{\frac1m\sum_{j=1}^{m}(x_j-\mu_b)^2}$$
 
-Before model updates, existing mature speed-bin and global runout references gate admission. Once mature, only normal windows at or above 90% of that reference's mean are admitted. HIGH is scored after the speed-bin update (including a newly matured bin); global LOW follows. Initial admission depends on valid, supervised healthy data and applicable cross-reference gates; five samples does not prove convergence. No independent acceleration, corner, layer or rebound features are implemented.
+Before model updates, existing mature speed-bin and global runout references gate admission. Once mature, only normal windows at or above 90% of that reference's mean are admitted. HIGH is scored after the speed-bin update (including a newly matured bin); global LOW then uses pre-update global statistics before global admission. An immature global history learns but does not directly trip LOW. Initial admission depends on valid, supervised healthy data and applicable cross-reference gates; five samples does not prove convergence. No independent acceleration, corner, layer or rebound features are implemented.
 
 ## Learning and persistence lifecycle
 

@@ -1,6 +1,6 @@
 # Fault pause, recovery and first-layer Z
 
-English | [简体中文](RECOVERY.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
+English | [简体中文](RECOVERY.zh-CN.md) · [Home](../README.md) · [System architecture](ARCHITECTURE.md)
 
 > Current v0.2 implementation. Diagrams are schematic; hardware qualification is outstanding.
 
@@ -25,7 +25,7 @@ Both are optional weak overrides; omit to use defaults. Default resume prefers a
 ![Fig. 8. Bounded feedback, not a fitted force–gap curve.](media/en/08-z-feedback.svg)
 
 *Fig. 8. Bounded feedback, not a fitted force–gap curve.*
-Recovery requires opt-in, same tool/temperature, known layer, validated model and explicit tested resume_gcode or custom RESUME_ACTION. Non-first layer never adjusts Z. Layer 1 also requires first_layer_z_enabled and original homed/height gate. Shift compatible PAUSE_STATE base_position, homing_position and last_position together; verify restored origin. Default +0.02 mm, maximum 3 and 0.06 mm per job, cooldown 10 s. Compare normalized deviations: improvement = 1 − z_after/z_before when z_before > 0 and based on comparable window data. Hard peaks are not comparable. Two healthy first-layer windows or three ordinary windows complete verification; 60 s timeout, low/no improvement/budget exhaustion pause. Healthy observed printing for 60 s resets consecutive attempts, not total or Z budget. On job end attempt to undo only owned offsets when origin is unchanged; manual check after crash.
+Recovery requires opt-in, same tool/temperature, known layer, validated model and explicit tested resume_gcode or custom RESUME_ACTION. Non-first layer never adjusts Z. Layer 1 also requires first_layer_z_enabled and original homed/height gate. Shift compatible PAUSE_STATE base_position, homing_position and last_position together; verify restored origin. Default +0.02 mm, maximum 3 and 0.06 mm per job, cooldown 10 s. Compare normalized deviations: improvement = 1 − z_after/z_before when z_before > 0 and based on comparable window data. Hard peaks are not comparable. Two healthy first-layer windows or three ordinary windows complete verification; 60 s timeout, low/no improvement/budget exhaustion pause. Healthy observed printing for 60 s and at least 3 eligible healthy windows resets consecutive attempts, not total or Z budget. On job end attempt to undo only owned offsets when origin is unchanged; manual check after crash.
 
 ![Fig. 9. Principal state transitions; all motion remains conditional.](media/en/09-fsm.svg)
 
@@ -39,6 +39,14 @@ VERIFYING counts healthy windows and consecutive bad windows. NONE resets bad; a
 
 
 Automatic recovery also requires explicit clearance, compatible diagnosis and trusted references; see [Diagnosis](DIAGNOSTIC.md).
+
+Quantitative first-layer fixed-step and repeat-correction conditions (defaults):
+
+$\Delta Z=0.02\ \mathrm{mm},\qquad Z_{\mathrm{sum}}+\Delta Z\le0.06\ \mathrm{mm}$
+
+$z_{\mathrm{after}}\le(1-\eta)z_{\mathrm{before}},\qquad \eta=0.15,\quad z_{\mathrm{before}}>0$
+
+An initial hard-force incident has no comparable before_z and cannot use this rule for automatic repeat correction. Automatic verification freezes learning; missing/pending references or invalid windows clear evidence, as does a nonpositive gap or a gap beyond confirm_max_gap_s. Supervised manual recovery returns directly to monitoring after acknowledgement, not dedicated automatic verification. Shutdown, cancel or job completion ends the job; no cross-restart resume.
 
 ## Pre-resume baseline and budgets
 

@@ -1,6 +1,6 @@
 # Free-air fault diagnosis
 
-English | [简体中文](DIAGNOSTIC.zh-CN.md) · [Home](../README.md) · [Complete algorithm](ALGORITHM.md) · [System architecture](ARCHITECTURE.md)
+English | [简体中文](DIAGNOSTIC.zh-CN.md) · [Home](../README.md) · [System architecture](ARCHITECTURE.md)
 
 > Current v0.2 implementation. Diagrams are schematic; hardware qualification is outstanding.
 
@@ -25,6 +25,16 @@ Default speed 3 mm/s, optional matching caps incident speed at configured speed.
 
 For pulse j, mean m_j = average(|Fᵢ−F_idle|) over the middle 60% of the nominal interval; peak p_j is the maximum absolute deviation of captured pulse samples. A usable learned reference requires finite μ,σ, μ > min_delta_g > 0, σ ≥ 0 and high_sigma > 0. The diagnostic lower bound is max(min_delta_g, L_low); require 0 < lower < H < cap, without clamping H. Otherwise manual bounds may classify, but cannot authorize automatic recovery. The short-pulse statistic is not equivalent to the rolling printing statistic; cross-bin qualification is an empirical engineering assumption. Baseline is 0.8 s, nominal pulse at least 0.5 s, M400 and 0.3 s wait per pulse. Actual motion timing is planner-dependent.
 
+
+With diagnosis speed $v_d$, configured minimum pulse length $l_{\min}$, nominal pulse interval $[a_j,b_j]$ and its middle sample set $\mathcal I_j$:
+
+$l_d=\max(l_{\min},0.5v_d),\qquad T_p=l_d/v_d$
+
+$m_j=\frac1{|\mathcal I_j|}\sum_{i\in\mathcal I_j}|F_i-F_{\mathrm{idle}}|,\qquad p_j=\max_{\mathrm{captured}}|F_i-F_{\mathrm{idle}}|$
+
+$F_{\mathrm{cap}}=\min(\text{diagnostic\_force\_limit},F_{\max}),\qquad L_d=\max(\delta,D),\quad U_d=H$
+
+Here $D$ and $H$ are reference LOW and HIGH bounds (see [runout](RUNOUT_DETECTION.md) and [jam detection](JAM_DETECTION.md)). A model range requires $0<L_d<U_d<F_{\mathrm{cap}}$. All means strictly above $U_d$ indicate high resistance; all strictly below $L_d$ indicate low force; all in the closed interval $[L_d,U_d]$ are compatible. Mixed results are inconclusive. Peak safety cap takes precedence. Diagnosis additionally requires the same tool, extrusion-ready heater, and actual and target temperatures each within 10 °C of the original positive target.
 
 ## Configuration and operation
 
