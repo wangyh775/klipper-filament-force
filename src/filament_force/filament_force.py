@@ -28,17 +28,25 @@ from __future__ import annotations
 import logging
 import math
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from . import force_signal
-from .force_signal import BandResult, TripKind, is_short_bead, oh_shit_from_jam_peak
+from . import signal_core as force_signal, force_model, detection_policy
+from .signal_core import is_short_bead, oh_shit_from_jam_peak
+from .calibration import SpikeCheck as SpikeCheck, OhShitCal as OhShitCal, allow_cold_extrude as allow_cold_extrude
+from .context import OperatingContext
+from . import protection_controller, fault_controller, diagnostic_controller, recovery_controller, model_lifecycle, event_adapter
+from .runtime_contract import ff_line as _ff_line
+from .incident import IncidentContext
+from .detection_policy import BandResult, TripKind
 from .pause import MonitorActions, MonitorTemplate
 from .first_layer import FirstLayerZControl
-from .model_store import ModelStore, snapshot
+from .model_store import ModelStore
 from .free_air import Diagnosis, FreeAirDiagnostic
-from .recovery import ForceReference, Recovery, RecoveryState, shifted_pause_state
+from .recovery import Recovery, RecoveryState
+from .z_ownership import ZOwnership
+from .pause_context import PauseContext
 from .events import EventJournal
+from .protection import SampleHealth, StableBaseline
 
 if TYPE_CHECKING:
     from klippy.configfile import ConfigWrapper
@@ -46,10 +54,6 @@ if TYPE_CHECKING:
     from klippy.gcode import GCodeCommand, GCodeDispatch
     from klippy.klippy import Printer
     from klippy.reactor import SelectReactor
-
-
-_JAM_ACTION = "FILAMENT_FORCE_JAM_ACTION"
-_CONFIRMED_JAM_ACTION = "FILAMENT_FORCE_CONFIRMED_JAM_ACTION"
 
 
 def _resolve_load_cell(sensor: object) -> LoadCell:
@@ -75,159 +79,137 @@ def _resolve_load_cell(sensor: object) -> LoadCell:
     )
 
 
-def _ff_line(ev: str, fields: dict[str, object]) -> str:
-    """One parsable klippy.log line: filament_force ev=... k=v ..."""
-    parts = [f"filament_force ev={ev}"]
-    for key, value in fields.items():
-        parts.append(f"{key}={'-' if value is None else value}")
-    return " ".join(parts)
-
-
-@dataclass
-class SpikeCheck:
-    """On-demand retract/deretract spike state (CHECK_SPIKE)."""
-
-    active: bool = False
-    tracking: bool = False
-    force1: float = 0.0
-    peak: float = 0.0
-    n_samples: int = 0
-    pending_detail: str = ""
-    last_spike: int = 0
-    last_delta_g: float = 0.0
-    last_f1_g: float = 0.0
-    last_peak_g: float = 0.0
-    last_f2_g: float = 0.0
-    last_n_samples: int = 0
-    last_skip_reason: str = ""
-
-    def abort(self) -> None:
-        self.active = False
-        self.tracking = False
-
-    def note_force(self, force: float) -> None:
-        if not self.tracking:
-            return
-        self.n_samples += 1
-        if abs(force - self.force1) > abs(self.peak - self.force1):
-            self.peak = force
-
-    def begin(self, detail: str) -> None:
-        self.active = True
-        self.tracking = False
-        self.pending_detail = detail
-        self.n_samples = 0
-
-    def on_f1(self, force: float) -> None:
-        self.force1 = force
-        self.peak = force
-        self.tracking = True
-        self.n_samples = 0
-
-    def on_done(self, force2: float, spike_g: float) -> bool:
-        self.tracking = False
-        spike = force_signal.deretract_has_spike(
-            self.force1, self.peak, force2, spike_g=spike_g
-        )
-        delta = max(abs(self.peak - self.force1), abs(force2 - self.force1))
-        self.last_spike = 1 if spike else 0
-        self.last_delta_g = delta
-        self.last_f1_g = self.force1
-        self.last_peak_g = self.peak
-        self.last_f2_g = force2
-        self.last_n_samples = self.n_samples
-        self.active = False
-        self.pending_detail = ""
-        return spike
-
-
-@dataclass
-class OhShitCal:
-    """Cold-extrude jam peak for oh_shit_force."""
-
-    active: bool = False
-    tracking: bool = False
-    margin: float = 0.5
-    apply: bool = True
-    ref: float = 0.0
-    ref_sum: float = 0.0
-    ref_n: int = 0
-    peak_g: float = 0.0
-    n_samples: int = 0
-    last_peak_g: float = 0.0
-    outcome: str = ""
-
-    def abort(self) -> None:
-        self.active = False
-        self.tracking = False
-
-    def begin(self, *, margin: float, apply: bool) -> None:
-        self.active = True
-        self.tracking = False
-        self.margin = margin
-        self.apply = apply
-        self.ref = 0.0
-        self.ref_sum = 0.0
-        self.ref_n = 0
-        self.peak_g = 0.0
-        self.n_samples = 0
-        self.outcome = ""
-
-    def note(self, force: float) -> None:
-        if not self.active:
-            return
-        if not self.tracking:
-            self.ref_sum += force
-            self.ref_n += 1
-            return
-        self.n_samples += 1
-        raw = abs(force - self.ref)
-        if raw > self.peak_g:
-            self.peak_g = raw
-
-    def start_extrude(self, fallback_force: float) -> None:
-        if self.ref_n > 0:
-            self.ref = self.ref_sum / self.ref_n
-        else:
-            self.ref = fallback_force
-        self.peak_g = 0.0
-        self.n_samples = 0
-        self.tracking = True
-
-    def finish(self) -> float:
-        self.last_peak_g = self.peak_g
-        self.active = False
-        self.tracking = False
-        return self.peak_g
-
-
-def allow_cold_extrude(heater: object | None) -> Any:
-    """Enable G1 E below min_extrude_temp. Returns a restore callback.
-
-    CAL_OH_SHIT is a cold jam by design. Without this, G1 E dies with
-    'Extrude below minimum temp' after TEMPERATURE_WAIT.
-    """
-    if heater is None:
-        return lambda: None
-    h = cast(Any, heater)
-    setter = getattr(h, "set_cold_extrude", None)
-    if setter is not None:
-        prev = bool(getattr(h, "cold_extrude", False))
-        setter(True, None)
-        return lambda: setter(prev, None)
-    # Upstream Klipper: can_extrude is derived from min_extrude_temp.
-    prev_min = float(getattr(h, "min_extrude_temp", 0.0))
-    h.min_extrude_temp = 0.0
-    h.can_extrude = True
-
-    def restore() -> None:
-        h.min_extrude_temp = prev_min
-        h.can_extrude = float(getattr(h, "smoothed_temp", 0.0)) >= prev_min
-
-    return restore
-
-
 class FilamentForce:
+    # Set by fault_controller during weak-hook registration.
+    _custom_jam_action: bool
+    _custom_resume_action: bool
+
+    # Bind extracted implementations directly. Python method descriptors keep
+    # callback signatures and instance-level overrides; no forwarding bodies.
+    # model_lifecycle
+    _model_fingerprint = model_lifecycle._model_fingerprint
+    _load_model_store = model_lifecycle._load_model_store
+    _model_save_status = model_lifecycle._model_save_status
+    _model_summary = model_lifecycle._model_summary
+    _record_model_save_error = model_lifecycle._record_model_save_error
+    _collect_model_save = model_lifecycle._collect_model_save
+    _queue_model_save = model_lifecycle._queue_model_save
+    _save_model_store = model_lifecycle._save_model_store
+    _model_save_event = model_lifecycle._model_save_event
+    _model_result_event = model_lifecycle._model_result_event
+    _rebuild_books = model_lifecycle._rebuild_books
+    _handle_model_shutdown = fault_controller._handle_model_shutdown
+    _handle_model_disconnect = model_lifecycle._handle_model_disconnect
+    _persist_reset = model_lifecycle._persist_reset
+    # fault_controller
+    _handle_job_reset = fault_controller._handle_job_reset
+    _register_jam_action = fault_controller._register_jam_action
+    _default_fault_pause_action = fault_controller._default_fault_pause_action
+    _default_fault_resume_action = fault_controller._default_fault_resume_action
+    _execute_fault_resume = fault_controller._execute_fault_resume
+    _wait_fault_resume_ack = fault_controller._wait_fault_resume_ack
+    _acknowledge_fault_resume = fault_controller._acknowledge_fault_resume
+    _default_confirmed_jam_action = fault_controller._default_confirmed_jam_action
+    _default_jam_action = fault_controller._default_jam_action
+    _jam_action_paused = fault_controller._jam_action_paused
+    _ensure_fault_pause = fault_controller._ensure_fault_pause
+    cmd_FILAMENT_FORCE_PAUSE = fault_controller.cmd_FILAMENT_FORCE_PAUSE
+    _run_jam_action = fault_controller._run_jam_action
+    _trip = fault_controller._trip
+    _handle_trip = fault_controller._handle_trip
+    _fail_recovery = fault_controller._fail_recovery
+    # recovery_controller
+    _undo_recovery_z = recovery_controller._undo_recovery_z
+    cmd_FILAMENT_FORCE_Z_ACK = recovery_controller.cmd_FILAMENT_FORCE_Z_ACK
+    _current_z_origin = recovery_controller._current_z_origin
+    _first_layer_z_position = recovery_controller._first_layer_z_position
+    _qualify_resume_baseline = recovery_controller._qualify_resume_baseline
+    _resume_after_diagnosis = recovery_controller._resume_after_diagnosis
+    _pause_recovery = recovery_controller._pause_recovery
+    _watch_recovery = recovery_controller._watch_recovery
+    _stop_verification = recovery_controller._stop_verification
+    _verify_recovery_window = recovery_controller._verify_recovery_window
+    _force_reference = recovery_controller._force_reference
+    _reset_stability = recovery_controller._reset_stability
+    _note_stability = recovery_controller._note_stability
+    cmd_FILAMENT_FORCE_RESUME = recovery_controller.cmd_FILAMENT_FORCE_RESUME
+    # protection_controller
+    _unlock_baseline = protection_controller._unlock_baseline
+    _protection_watchdog = protection_controller._protection_watchdog
+    _stop_unprotected = protection_controller._stop_unprotected
+    _queue_diagnostic_shutdown = protection_controller._queue_diagnostic_shutdown
+    # diagnostic_controller
+    _diagnostic_ready = diagnostic_controller._diagnostic_ready
+    cmd_FILAMENT_FORCE_DIAGNOSE = diagnostic_controller.cmd_FILAMENT_FORCE_DIAGNOSE
+    cmd_FILAMENT_FORCE_DIAG_READY = diagnostic_controller.cmd_FILAMENT_FORCE_DIAG_READY
+    _auto_diagnose = diagnostic_controller._auto_diagnose
+    # event_adapter
+    _publish_event = event_adapter._publish_event
+    _notify_event = event_adapter._notify_event
+
+    @property
+    def _incident_state(self) -> IncidentContext:
+        # Also supports legacy test/extension construction without __init__.
+        if not hasattr(self, "_incident"):
+            self._incident = IncidentContext()
+        return self._incident
+
+    @property
+    def _diag_generation(self) -> int:
+        return self._incident_state.generation
+
+    @_diag_generation.setter
+    def _diag_generation(self, value: int) -> None:
+        self._incident_state.generation = value
+
+    @property
+    def _incident_id(self) -> str | None:
+        return self._incident_state.event_id
+
+    @_incident_id.setter
+    def _incident_id(self, value: str | None) -> None:
+        self._incident_state.event_id = value
+
+    @property
+    def _incident_filename(self) -> str:
+        return self._incident_state.filename
+
+    @_incident_filename.setter
+    def _incident_filename(self, value: str) -> None:
+        self._incident_state.filename = value
+
+    @property
+    def _incident_speed(self) -> float:
+        return self._incident_state.speed
+
+    @_incident_speed.setter
+    def _incident_speed(self, value: float) -> None:
+        self._incident_state.speed = value
+
+    @property
+    def _incident_force(self) -> float:
+        return self._incident_state.force
+
+    @_incident_force.setter
+    def _incident_force(self, value: float) -> None:
+        self._incident_state.force = value
+
+    @property
+    def _incident_layer(self) -> int | None:
+        return self._incident_state.layer
+
+    @_incident_layer.setter
+    def _incident_layer(self, value: int | None) -> None:
+        self._incident_state.layer = value
+
+    @property
+    def _incident_recoverable(self) -> bool:
+        return self._incident_state.recoverable
+
+    @_incident_recoverable.setter
+    def _incident_recoverable(self, value: bool) -> None:
+        self._incident_state.recoverable = value
+
     def __init__(self, config: ConfigWrapper) -> None:
         self.printer: Printer = config.get_printer()
         self.reactor: SelectReactor = self.printer.get_reactor()
@@ -241,6 +223,8 @@ class FilamentForce:
                 MonitorTemplate.RESUME: "resume_gcode",
             },
         )
+
+        self._pause_context = PauseContext()
 
         # Optional and bounded: statistical HIGH does not prove nozzle too close.
         self.first_layer = FirstLayerZControl(
@@ -256,6 +240,7 @@ class FilamentForce:
         self.diagnostic_match_speed = config.getboolean("diagnostic_match_speed", False)
         self.auto_resume_enabled = config.getboolean("auto_resume_enabled", False)
         self.auto_resume_max_attempts = config.getint("auto_resume_max_attempts", 2, minval=1, maxval=5)
+        self.auto_resume_job_max_attempts = config.getint("auto_resume_job_max_attempts", 10, minval=1, maxval=100)
         self.auto_resume_verify_windows = config.getint("auto_resume_verify_windows", 3, minval=1)
         self.recovery_verify_timeout = config.getfloat("recovery_verify_timeout", 60.0, above=0.0)
         self.first_layer_verify_windows = config.getint("first_layer_verify_windows", 2, minval=1)
@@ -268,19 +253,15 @@ class FilamentForce:
             config.getfloat("event_window_s", 30.0, minval=1.0, maxval=60.0),
             config.getint("event_max_points", 512, minval=16, maxval=2048),
         )
-        self._incident_id: str | None = None
-        self._incident_filename = ""
+        self._incident = IncidentContext()
         self._recovery_total = 0
         self._stable_since: float | None = None
         self._stable_last: float | None = None
         self._stable_windows = 0
-        self._incident_speed = 0.0
-        self._incident_force = 0.0
-        self._incident_layer: int | None = None
-        self._incident_recoverable = False
         self._live_e_speed = 0.0
         self._live_e_at: float | None = None
-        self._recovery_z_origin: float | None = None
+        self._z_ownership = ZOwnership.load(config.get(
+            "z_ownership_file", "~/printer_data/config/filament_force_z_ownership.json"))
         self.diagnostic_limit = config.getfloat("diagnostic_force_limit", 0.0, minval=0.0)
         self.diagnostic_low = config.getfloat("diagnostic_force_min", 0.0, minval=0.0)
         self.diagnostic_high = config.getfloat("diagnostic_force_max", 0.0, minval=0.0)
@@ -288,11 +269,11 @@ class FilamentForce:
         self.diagnostic_pulse = config.getfloat("diagnostic_pulse_mm", 0.5, minval=0.5, maxval=3.0)
         self.diagnostic_count = config.getint("diagnostic_pulses", 3, minval=2, maxval=3)
         self.diagnostic_baseline_span = config.getfloat("diagnostic_baseline_span", 30.0, above=0.0)
+        self.diagnostic_max_sample_gap_s = config.getfloat("diagnostic_max_sample_gap_s", 0.05, above=0.0)
         # diagnostic_pulse_mm is a minimum length; actual pulses also cover
         # at least 0.5s at the selected speed (maximum 3 mm).
         self._diag = FreeAirDiagnostic()
         self._diag_attempted = False
-        self._diag_generation = 0
         self._diag_trip_source = ""
         self._diag_first_layer = False
         self.sensor_name: str = config.get("sensor", "load_cell_probe")
@@ -306,6 +287,28 @@ class FilamentForce:
         self.min_e_speed: float = config.getfloat("min_e_speed", 0.5, above=0.0)
         self.rolling_window: float = config.getfloat("rolling_window", 0.05, above=0.0)
         self.baseline_time: float = config.getfloat("baseline_time", 0.15, above=0.0)
+        self.baseline_max_span_g = config.getfloat("baseline_max_span_g", 100.0, above=0.0)
+        self.baseline_timeout_s = config.getfloat("baseline_timeout_s", 3.0, above=0.0)
+        self.sensor_timeout_s = config.getfloat("sensor_timeout_s", 2.0, above=0.0)
+        self.sample_max_age_s = config.getfloat("sample_max_age_s", 1.0, above=0.0)
+        self.window_max_sample_gap_s = config.getfloat("window_max_sample_gap_s", 0.05, above=0.0)
+        self.window_min_samples = config.getint("window_min_samples", 5, minval=2)
+        self._last_force_sample_time: float | None = None
+        self._window_quality = "unknown"
+        self._invalid_windows = 0
+        self._sample_health = SampleHealth()
+        self._baseline = StableBaseline()
+        self._baseline_wait_since: float | None = None
+        self._watchdog_started: float | None = None
+        self._protection_queued = False
+        self._protection_generation: int | None = None
+        self._protection_queued_at: float | None = None
+        self._protection_escalated = False
+        self._protection_fault = ""
+        self._diagnostic_stop_queued = False
+        self._diagnostic_stop_generation: int | None = None
+        self.diagnostic_shutdown_on_limit = config.getboolean("diagnostic_shutdown_on_limit", True)
+        self._resume_capture: FreeAirDiagnostic | None = None
         self.min_delta_g: float = config.getfloat("min_delta_g", 15.0, above=0.0)
         self.high_sigma: float = config.getfloat("high_sigma", 4.0, above=0.0)
         self.sigma_jam: bool = config.getboolean("sigma_jam", True)
@@ -358,9 +361,9 @@ class FilamentForce:
         self._model_load_state = "disabled"
         try:
             self.speed_bin_edges: tuple[float, ...] = (
-                force_signal.normalise_speed_bin_edges(
+                force_model.normalise_speed_bin_edges(
                     config.getfloatlist(
-                        "speed_bins", force_signal.DEFAULT_SPEED_BIN_EDGES
+                        "speed_bins", force_model.DEFAULT_SPEED_BIN_EDGES
                     )
                 )
             )
@@ -369,7 +372,7 @@ class FilamentForce:
 
         self.enabled: bool = self.continuous_detection
         self.active_tool: int = -1
-        self.books: dict[int, force_signal.ToolForceBook] = {}
+        self.books: dict[int, detection_policy.ToolForceBook] = {}
         self.suppress: bool = False
         self._armed: bool = False
         self._load_cell: LoadCell | None = None
@@ -383,9 +386,6 @@ class FilamentForce:
         )
         self._force_ref: float = 0.0
         self._force_ref_locked: bool = False
-        self._ref_sum: float = 0.0
-        self._ref_n: int = 0
-        self._ref_started: float | None = None
         self._seen_forward_e: bool = False
         self._idle_confirmed: bool = False
         self._last_force: float = 0.0
@@ -431,6 +431,10 @@ class FilamentForce:
 
         self._register_jam_action(config)
         self.gcode.register_command(
+            "FILAMENT_FORCE_Z_ACK", self.cmd_FILAMENT_FORCE_Z_ACK,
+            desc="Acknowledge manually reconciled previous Z correction while idle",
+        )
+        self.gcode.register_command(
             "FILAMENT_FORCE_DIAG_READY", self.cmd_FILAMENT_FORCE_DIAG_READY,
             desc="Acknowledge safe floating nozzle after pre-diagnosis strategy",
         )
@@ -457,6 +461,10 @@ class FilamentForce:
             "FILAMENT_FORCE_RESET",
             self.cmd_FILAMENT_FORCE_RESET,
             desc=self.cmd_FILAMENT_FORCE_RESET_help,
+        )
+        self.gcode.register_command(
+            "FILAMENT_FORCE_PAUSE", self.cmd_FILAMENT_FORCE_PAUSE,
+            desc="Request a separate filament_force fault pause",
         )
         self.gcode.register_command(
             "FILAMENT_FORCE_RESUME",
@@ -514,9 +522,9 @@ class FilamentForce:
             return
         self.gcode.respond_info(msg)
 
-    def _band(self, hist: force_signal.ToolForceHistory) -> BandResult:
+    def _band(self, hist: detection_policy.ToolForceHistory) -> BandResult:
         stats = hist.mean_stdev()
-        return force_signal.score_level(
+        return detection_policy.score_level(
             hist.last_level,
             stats.mean,
             stats.stdev,
@@ -526,88 +534,17 @@ class FilamentForce:
             runout_max_level_g=self.runout_max_level_g,
         )
 
-    def _book_for(self, tool: int) -> force_signal.ToolForceBook:
+    def _book_for(self, tool: int) -> detection_policy.ToolForceBook:
         key = tool if tool >= 0 else -1
         book = self.books.get(key)
         if book is None:
-            book = force_signal.ToolForceBook(
-                n_bins=force_signal.speed_bin_count(self.speed_bin_edges),
+            book = detection_policy.ToolForceBook(
+                n_bins=force_model.speed_bin_count(self.speed_bin_edges),
                 history_n=self.history_n,
                 min_learn_windows=self.min_learn_windows,
             )
             self.books[key] = book
         return book
-
-    def _model_fingerprint(self) -> dict[str, object]:
-        return {
-            "profile": self.model_profile,
-            "sensor": self.sensor_name,
-            "extruder": self.extruder_name,
-            "speed_bins": list(self.speed_bin_edges),
-            "history_n": self.history_n,
-            "min_learn_windows": self.min_learn_windows,
-            "detection_length": self.detection_length,
-            "min_e_speed": self.min_e_speed,
-            "rolling_window": self.rolling_window,
-            "baseline_time": self.baseline_time,
-            "idle_reset_s": self.idle_reset_s,
-            "min_learn_s": self.min_learn_s,
-            "poll_interval": self.poll_interval,
-            "min_delta_g": self.min_delta_g,
-            "high_sigma": self.high_sigma,
-            "drop_ratio": self.drop_ratio,
-            "runout_max_level_g": self.runout_max_level_g,
-        }
-
-    def _load_model_store(self) -> None:
-        result = self.model_store.load(
-            self._model_fingerprint(),
-            n_bins=force_signal.speed_bin_count(self.speed_bin_edges),
-            history_n=self.history_n,
-            min_learn_windows=self.min_learn_windows,
-        )
-        self._model_load_state = result.state
-        self._model_saved_at = result.saved_at
-        if result.state == "loaded":
-            self.books = result.books
-            for tool, book in self.books.items():
-                for index, hist in enumerate(book.bins):
-                    if hist.learned:
-                        self._restored_bins[(tool, index)] = 0
-                    else:
-                        hist.reset()
-                if book.runout.learned:
-                    self._restored_bins[(tool, -1)] = 0
-                else:
-                    book.runout.reset()
-            logging.info(
-                "filament_force model_store loaded %d tool(s); bins require validation",
-                len(self.books),
-            )
-        elif result.state not in ("missing", "disabled"):
-            logging.warning(
-                "filament_force model_store %s: %s; learning fresh",
-                result.state, result.reason,
-            )
-
-    def _model_save_status(self) -> str:
-        if not self.model_persistence:
-            return "disabled"
-        if self._model_future is not None:
-            return "pending"
-        if self._model_save_error is not None:
-            return "failed"
-        if self._model_saved_at is not None or self._model_load_state == "loaded":
-            return "saved"
-        return "not_saved"
-
-    def _model_summary(self) -> str:
-        return (
-            f"model_profile={self.model_profile} model_save={self._model_save_status()}"
-            f" saved_at={self._model_saved_at or '-'}"
-            f" pending_validation={len(self._restored_bins)}"
-            f"\nmodel_file={self.model_store.path}"
-        )
 
     def _detection_summary(self) -> str:
         return (
@@ -618,196 +555,6 @@ class FilamentForce:
             f" sigma_jam={'on' if self.sigma_jam else 'off'}"
             f" oh_shit_force={self.oh_shit_force:.1f}g"
         )
-
-    def _record_model_save_error(self, exc: Exception, *, notify: bool = True) -> None:
-        self._model_dirty = True
-        error = str(exc) or type(exc).__name__
-        if notify and error != self._model_save_error:
-            self.gcode.respond_info(
-                f"filament_force: model save failed; file={self.model_store.path}; {error}"
-            )
-        self._model_save_error = error
-
-    def _collect_model_save(self, *, wait: bool = False, notify: bool = True) -> bool:
-        future = self._model_future
-        if future is None:
-            return True
-        if not wait and not future.done():
-            return False
-        self._model_future = None
-        try:
-            future.result()
-        except Exception as exc:
-            self._record_model_save_error(exc, notify=notify)
-            logging.exception("filament_force model_store save failed")
-        else:
-            announce = (
-                self._model_save_checkpoint or self._model_saved_at is None
-                or self._model_save_error is not None
-            )
-            self._model_saved_at = self._model_snapshot_at
-            self._model_save_error = None
-            if announce and notify and not self.quiet:
-                self.gcode.respond_info(
-                    f"filament_force: model saved; file={self.model_store.path}"
-                    f"; saved_at={self._model_saved_at}"
-                )
-        return True
-
-    def _queue_model_save(self, *, checkpoint: bool) -> Future[None]:
-        # Snapshot on reactor; only the worker owns the detached payload.
-        payload = snapshot(self.books, self._model_fingerprint())
-        future = self._model_writer.submit(self.model_store.save_payload, payload)
-        self._model_future = future
-        self._model_snapshot_at = str(payload["saved_at"])
-        self._model_save_checkpoint = checkpoint
-        self._model_dirty = False
-        if self._model_result_timer is not None:
-            self.reactor.update_timer(self._model_result_timer, self.reactor.NOW)
-        return future
-
-    def _save_model_store(self, *, checkpoint: bool = False) -> None:
-        if not self.model_persistence:
-            return
-        if not self._collect_model_save() and not checkpoint:
-            return
-        if not self._model_dirty:
-            return
-        try:
-            self._queue_model_save(checkpoint=checkpoint)
-        except Exception as exc:
-            self._record_model_save_error(exc, notify=self._model_result_timer is not None)
-            logging.exception("filament_force model_store snapshot failed")
-
-    def _model_save_event(self, eventtime: float) -> float:
-        self._save_model_store()
-        return eventtime + self.model_save_interval
-
-    def _model_result_event(self, eventtime: float) -> float:
-        if self._collect_model_save():
-            return self.reactor.NEVER
-        return eventtime + 0.2
-
-    def _rebuild_books(self) -> None:
-        self.books = {}
-        self._restored_bins.clear()
-        self._window.reset()
-        self._model_dirty = True
-
-    def _handle_model_shutdown(self) -> None:
-        self._diag_generation += 1
-        self._diag.abort()
-        self._recovery.fail("shutdown")
-        self._save_model_store(checkpoint=True)
-
-    def _handle_model_disconnect(self) -> None:
-        if not self.model_persistence:
-            return
-        # Klipper sends disconnect after the reactor has stopped and before
-        # the next instance loads its model. Drain the old writer first.
-        self._model_result_timer = None
-        self._collect_model_save(wait=True, notify=False)
-        self._save_model_store()
-        self._model_writer.shutdown(wait=True)
-        self._collect_model_save(notify=False)
-
-    def _persist_reset(self, gcmd: GCodeCommand) -> None:
-        if not self.model_persistence:
-            return
-        future = None
-        try:
-            # FIFO with any older snapshot: an old save cannot overwrite reset.
-            future = self._queue_model_save(checkpoint=True)
-            deadline = self.reactor.monotonic() + 5.0
-            while not future.done():
-                now = self.reactor.monotonic()
-                if now >= deadline:
-                    raise TimeoutError("model reset write still pending")
-                self.reactor.pause(min(now + 0.05, deadline))
-            future.result()
-        except Exception as exc:
-            self._model_dirty = True
-            if future is None:
-                self._record_model_save_error(exc, notify=False)
-            logging.exception("filament_force model reset persistence failed")
-            raise gcmd.error(f"filament_force: reset not confirmed on disk: {exc}")
-        finally:
-            if future is not None and self._model_future is future:
-                self._collect_model_save()
-
-    def _handle_job_reset(self, *args: object) -> None:
-        """Checkpoint the model and release state owned by the old job."""
-        del args
-        self._save_model_store(checkpoint=True)
-        self._diag_generation += 1
-        self._recovery = Recovery()
-        self._incident_id = None
-        self._incident_filename = ""
-        self._recovery_total = 0
-        self._reset_stability()
-        if hasattr(self, "_event_journal"):
-            self._event_journal.clear_trace()
-        self._incident_recoverable = False
-        self.actions.clear_pending()
-        for book in self.books.values():
-            book.clear_streaks()
-        for key in self._restored_bins:
-            self._restored_bins[key] = 0
-        self._jam_above_since = None
-        if self._diag.active:
-            self._diag.abort()
-        self._diag_attempted = False
-        self._diag_trip_source = ""
-        self._diag_first_layer = False
-        applied = self.first_layer.applied_mm
-        origin = self._recovery_z_origin
-        self._recovery_z_origin = None
-        self.first_layer.reset()
-        if applied:
-            generation = self._diag_generation
-            self.reactor.register_callback(
-                lambda _t: self._undo_recovery_z(generation, applied, origin)
-            )
-
-    def _undo_recovery_z(self, generation: int, applied: float,
-                         origin: float | None) -> None:
-        # Never overwrite a new job or an unrelated coordinate reset.
-        with self.gcode.get_mutex():
-            actual = self._current_z_origin()
-            if (generation != self._diag_generation or self.actions.in_print_job()
-                or origin is None or actual is None or abs(actual - origin) > 1e-6):
-                self.gcode.respond_info(
-                    "filament_force: verify previous job's Z offset manually"
-                )
-                return
-            self.gcode.run_script_from_command(
-                f"SET_GCODE_OFFSET Z_ADJUST={-applied:.6f} MOVE=0"
-            )
-
-    def _current_z_origin(self) -> float | None:
-        move = self.printer.lookup_object("gcode_move", None)
-        if move is None:
-            return None
-        origin = move.get_status(self.reactor.monotonic()).get("homing_origin")
-        if origin is None:
-            return None
-        z = float(origin.z)
-        return z if math.isfinite(z) else None
-
-    def _first_layer_z_position(self) -> tuple[float | None, bool]:
-        toolhead = self.printer.lookup_object("toolhead", None)
-        if toolhead is None:
-            return None, False
-        status = toolhead.get_status(self.reactor.monotonic())
-        if "z" not in str(status.get("homed_axes", "")):
-            return None, False
-        gcode_move = self.printer.lookup_object("gcode_move", None)
-        if gcode_move is None:
-            return None, False
-        pos = gcode_move.get_status(self.reactor.monotonic()).get("gcode_position")
-        if pos is None:
-            return None, False
-        return float(pos.z), True
 
     def _handle_ready(self) -> None:
         try:
@@ -833,6 +580,7 @@ class FilamentForce:
         self._poll_timer = self.reactor.register_timer(
             self._poll_event, self.reactor.NEVER
         )
+        self.reactor.register_timer(self._protection_watchdog, self.reactor.NOW)
         # Moonraker subscribes to G-code output after Klipper becomes ready.
         self.reactor.register_callback(
             self._announce_ready, self.reactor.monotonic() + 2.0
@@ -881,7 +629,10 @@ class FilamentForce:
         self._window.reset()
         if hasattr(self, "_event_journal"):
             self._event_journal.clear_trace()
-        self._unlock_baseline()
+        # A prequalified baseline belongs to this automatic recovery only.
+        if not (self._recovery.state in (RecoveryState.RESUMING, RecoveryState.VERIFYING)
+                and self._force_ref_locked):
+            self._unlock_baseline()
         self._last_force = 0.0
         self._e_idle_since = None
         self._last_idle_s = 0.0
@@ -896,23 +647,6 @@ class FilamentForce:
             self._client_attached = True
         self.reactor.update_timer(self._poll_timer, self.reactor.NOW)
 
-    def _unlock_baseline(self) -> None:
-        """Drop the locked tare so the next 0.15s of samples re-lock.
-
-        Tool pickup changes seat preload. Scoring |F-ref| against the
-        previous tool's tare looks like a jam.
-        """
-        self._force_ref = 0.0
-        self._force_ref_locked = False
-        self._ref_sum = 0.0
-        self._ref_n = 0
-        self._ref_started = None
-        self._seen_forward_e = False
-        self._idle_confirmed = False
-        self._jam_above_since = None
-        self._live_e_speed = 0.0
-        self._live_e_at = None
-
     def _disarm(self) -> None:
         self._reset_stability()
         self._armed = False
@@ -921,9 +655,24 @@ class FilamentForce:
             self.reactor.update_timer(self._poll_timer, self.reactor.NEVER)
 
     def _force_client(self, msg: object) -> bool:
+        now = self.reactor.monotonic()
+        samples = force_signal.iter_load_cell_samples(msg)
+        clock = self._estimated_print_time
+        estimated = clock(now) if clock is not None else None
+        fresh = [sample for sample in samples if self._sample_health.note(
+            sample.timestamp, now, estimated=estimated, max_age_s=self.sample_max_age_s)]
+        capture = self._resume_capture
+        if capture is not None:
+            for sample in samples:
+                capture.note(sample)
+            if capture.limit_hit:
+                self._queue_diagnostic_shutdown(capture)
+            return True
         if self._diag.active:
-            for sample in force_signal.iter_load_cell_samples(msg):
+            for sample in samples:
                 self._diag.note(sample)
+            if self._diag.limit_hit:
+                self._queue_diagnostic_shutdown(self._diag)
             return True
         in_probe = self._spike.active or self._cal.active
         if not self._armed and not in_probe:
@@ -932,7 +681,11 @@ class FilamentForce:
             return True
         if self._triggering and not in_probe:
             return True
-        for sample in force_signal.iter_load_cell_samples(msg):
+        for sample in fresh:
+            if (self._last_force_sample_time is not None
+                    and sample.timestamp - self._last_force_sample_time > self.window_max_sample_gap_s):
+                self._jam_above_since = None
+            self._last_force_sample_time = sample.timestamp
             self._last_force = sample.force
             if getattr(self, "event_enabled", False) and not in_probe and not self.actions.pending_recheck:
                 self._event_journal.note(sample)
@@ -946,17 +699,11 @@ class FilamentForce:
                 and not self._seen_forward_e
                 and self._idle_confirmed
             ):
-                if self._ref_started is None:
-                    self._ref_started = sample.timestamp
-                self._ref_sum += sample.force
-                self._ref_n += 1
-                if sample.timestamp - self._ref_started >= self.baseline_time:
-                    ref = force_signal.force_ref_from_idle_samples(
-                        self._ref_n, self._ref_sum
-                    )
-                    if ref is not None:
-                        self._force_ref = ref
-                        self._force_ref_locked = True
+                ref = self._baseline.note(sample, self.baseline_time, self.baseline_max_span_g)
+                if ref is not None:
+                    self._force_ref = ref
+                    self._force_ref_locked = True
+                    self._baseline_wait_since = None
             # NB: poll_interval_ms lag (default 250ms) before idle is
             # visible here. Hops shorter than that still mix in. Do not
             # include samples once poll has marked E idle - time-average
@@ -967,40 +714,7 @@ class FilamentForce:
                 and self._e_idle_since is None
             ):
                 self._window.add_force(sample)
-            oh_shit_ok = (
-                self._force_ref_locked
-                and self._seen_forward_e
-                and not self.actions.pending_recheck
-            )
-            if oh_shit_ok and abs(sample.force - self._force_ref) >= self.oh_shit_force:
-                if self._jam_above_since is None:
-                    self._jam_above_since = sample.timestamp
-                elif sample.timestamp - self._jam_above_since >= self.jam_dwell_s:
-                    if not self._spike.active:
-                        raw = abs(sample.force - self._force_ref)
-                        logging.info(
-                            _ff_line(
-                                "trip",
-                                {
-                                    "kind": TripKind.JAM.value,
-                                    "tool": self.active_tool,
-                                    "bin": self._last_bin,
-                                    "raw_g": f"{raw:.1f}",
-                                    "mean_g": "-",
-                                    "z": "-",
-                                    "reason": "oh_shit_force",
-                                },
-                            )
-                        )
-                        self.reactor.register_callback(
-                            lambda et, raw=raw, gen=self._diag_generation: self._trip(
-                                TripKind.JAM, f"{raw:.0f}g", source="hard",
-                                force_g=raw, expected_generation=gen,
-                            )
-                        )
-                    self._jam_above_since = None
-            else:
-                self._jam_above_since = None
+            protection_controller.observe_hard_force(self, sample)
         return True
 
     def _extruder_pos(self, eventtime: float) -> float | None:
@@ -1031,6 +745,7 @@ class FilamentForce:
             or self._spike.active
             or self._cal.active
             or self._diag.active
+            or self._recovery.state is RecoveryState.RESUMING
             or self.actions.pending_recheck
         ):
             return next_time
@@ -1077,9 +792,9 @@ class FilamentForce:
             # Do not lock ref=0 (or a partial motion average). |F-0| is
             # the cell preload (~2kg) and trips HIGH against a learned
             # filament band. Wait for E-idle samples in _force_client.
-            self._ref_sum = 0.0
-            self._ref_n = 0
-            self._ref_started = None
+            self._baseline.reset()
+            if self._baseline_wait_since is None:
+                self._baseline_wait_since = eventtime
             return next_time
         self._seen_forward_e = True
 
@@ -1094,9 +809,11 @@ class FilamentForce:
         raw_g = completed.level
         if not math.isfinite(raw_g) or not math.isfinite(completed.e_speed):
             return next_time
+        if not protection_controller.qualify_window(self, completed, eventtime):
+            return next_time
         self._last_level_g = raw_g
         self._last_e_speed = completed.e_speed
-        bin_i = force_signal.speed_bin_index(
+        bin_i = force_model.speed_bin_index(
             completed.e_speed, self.speed_bin_edges
         )
         self._last_bin = bin_i
@@ -1113,23 +830,31 @@ class FilamentForce:
                 "host_monotonic_s": eventtime, "duration_s": completed.t_win,
                 "e_speed_mm_s": completed.e_speed, "force_g": raw_g,
                 "bin": bin_i, "short_bead": short_bead,
+                "sample_count": completed.sample_count,
+                "max_sample_gap_s": completed.max_sample_gap_s,
+                "sample_span_s": completed.sample_span_s, "quality_state": self._window_quality,
             })
         if self._recovery.state is RecoveryState.VERIFYING:
             if not short_bead:
-                self._verify_recovery_window(book, bin_i, raw_g)
+                self._verify_recovery_window(book, bin_i, raw_g, completed.e_speed, eventtime)
             return next_time
         hist = book.bin_hist(bin_i)
         bin_was_learned = hist.learned
         runout_was_learned = book.runout.learned
-        tool_key = self.active_tool if self.active_tool >= 0 else -1
+        context = OperatingContext(
+            tool=self.active_tool if self.active_tool >= 0 else -1,
+            eventtime=eventtime, extrusion_speed=completed.e_speed,
+            short_bead=short_bead,
+        )
+        tool_key = context.tool
         validating = (
             (tool_key, bin_i) in self._restored_bins
             or (tool_key, -1) in self._restored_bins
         )
-        trip = force_signal.observe_restored(
+        trip = detection_policy.observe_restored(
             book, self._restored_bins, tool_key,
-            raw_g, completed.e_speed, self.speed_bin_edges,
-            short_bead=short_bead,
+            raw_g, context.extrusion_speed, self.speed_bin_edges,
+            short_bead=context.short_bead,
             high_sigma=self.high_sigma,
             min_delta_g=self.min_delta_g,
             confirm_windows=self.confirm_windows,
@@ -1137,7 +862,7 @@ class FilamentForce:
             drop_ratio=self.drop_ratio,
             runout_max_level_g=self.runout_max_level_g,
             trip_high=self.sigma_jam,
-            eventtime=eventtime,
+            eventtime=context.eventtime,
             max_gap_s=self.confirm_max_gap_s,
         )
         if validating and not short_bead:
@@ -1172,7 +897,7 @@ class FilamentForce:
             stdev_g = stats.stdev
         streak = book.jam_streak
         learned_i = 1 if hist.learned else 0
-        if trip is force_signal.AnomalyKind.LOW:
+        if trip is detection_policy.AnomalyKind.LOW:
             kind_s = "low"
             run_stats = book.runout.mean_stdev()
             mean_g = run_stats.mean
@@ -1204,7 +929,7 @@ class FilamentForce:
         if self._recovery.attempts:
             healthy = (not short_bead and not validating and bin_was_learned and hist.learned
                        and high_band is not None
-                       and high_band.kind is force_signal.AnomalyKind.NONE
+                       and high_band.kind is detection_policy.AnomalyKind.NONE
                        and trip is None and not book.jam_suspect
                        and book.runout.anomalous_streak == 0)
             if not short_bead:
@@ -1516,627 +1241,6 @@ class FilamentForce:
         "FILAMENT_FORCE_DIAGNOSE CLEARANCE=1"
     )
 
-    def _diagnostic_ready(self, generation: int) -> bool:
-        if (
-            generation != self._diag_generation
-            or self.actions.print_stats_state() != "paused"
-            or not self.actions.pending_recheck
-            or self.actions.pending_reason != "jam"
-            or self.actions.pending_tool != self.active_tool
-            or self.suppress
-            or self._extruder is None
-        ):
-            return False
-        pause = self.printer.lookup_object("pause_resume", None)
-        toolhead = self.printer.lookup_object("toolhead", None)
-        if pause is None or toolhead is None:
-            return False
-        now = self.reactor.monotonic()
-        if not pause.get_status(now).get("is_paused"):
-            return False
-        if toolhead.get_extruder() is not self._extruder:
-            return False
-        heater = self._extruder.get_heater()
-        status = heater.get_status(now)
-        temp = float(status.get("temperature", 0.0))
-        target = float(status.get("target", 0.0))
-        original = self.actions.pending_target
-        return (
-            bool(heater.can_extrude) and math.isfinite(temp)
-            and math.isfinite(target) and math.isfinite(original)
-            and original > 0 and target > 0
-            and abs(target - original) <= 10.0 and abs(temp - original) <= 10.0
-        )
-
-    def cmd_FILAMENT_FORCE_DIAGNOSE(self, gcmd: GCodeCommand) -> None:
-        expected = gcmd.get_int("GENERATION", self._diag_generation)
-        recover = bool(gcmd.get_int("RECOVER", 0, minval=0, maxval=1))
-        if expected != self._diag_generation:
-            return
-        if not self.diagnostic_enabled:
-            raise gcmd.error("filament_force: free-air diagnosis disabled")
-        if gcmd.get_int("CLEARANCE", 0, minval=0, maxval=1) != 1:
-            raise gcmd.error("Confirm nozzle is parked safely in free air: CLEARANCE=1")
-        if (
-            self._diag.active or self._diag_attempted or self._triggering
-            or self._spike.active or self._cal.active or self._load_cell is None
-            or self._estimated_print_time is None
-            or self._diag_trip_source not in ("band", "hard", "model_validation")
-        ):
-            raise gcmd.error("filament_force: diagnosis unavailable or already attempted")
-        limit = min(self.diagnostic_limit, self.oh_shit_force)
-        if not math.isfinite(limit) or not 0 < limit:
-            raise gcmd.error("Configure a calibrated diagnostic_force_limit first")
-        generation = self._diag_generation
-        if not self._diagnostic_ready(generation):
-            raise gcmd.error("Requires paused jam, same active tool and original hotend temperature")
-        toolhead = self.printer.lookup_object("toolhead")
-        if not self._client_attached:
-            self._load_cell.add_client(self._force_client)
-            self._client_attached = True
-        self._diag_attempted = True
-        self._recovery.state = RecoveryState.DIAGNOSING
-        speed = self.diagnostic_speed
-        if self.diagnostic_match_speed and self._incident_speed > 0:
-            speed = min(self.diagnostic_speed, max(0.5, self._incident_speed))
-        pulse = max(self.diagnostic_pulse, speed * 0.5)
-        book = self._book_for(self.active_tool)
-        ref = self._force_reference(book, force_signal.speed_bin_index(speed, self.speed_bin_edges))
-        bounds = ref.diagnostic_bounds(limit) if ref is not None else None
-        low, high = (bounds if bounds is not None else
-                     (self.diagnostic_low, self.diagnostic_high))
-        diag_bin = force_signal.speed_bin_index(speed, self.speed_bin_edges)
-        incident_bin = force_signal.speed_bin_index(self._incident_speed, self.speed_bin_edges)
-        key = self.active_tool if self.active_tool >= 0 else -1
-        matched = (
-            bounds is not None and self._incident_speed > 0
-            and (key, diag_bin) not in self._restored_bins
-            and (key, -1) not in self._restored_bins
-            and self._force_reference(book, incident_bin) is not None
-            and (speed >= self._incident_speed
-                 or (diag_bin == incident_bin and speed >= 0.8 * self._incident_speed))
-        )
-        d = self._diag
-        d.begin(limit)
-        saved = False
-        try:
-            self.gcode.run_script_from_command("M400")
-            self.gcode.run_script_from_command(
-                "SAVE_GCODE_STATE NAME=_FF_DIAG_STATE\nM83"
-            )
-            saved = True
-            start = self._estimated_print_time(self.reactor.monotonic())
-            d.capture(start)
-            self.reactor.pause(self.reactor.monotonic() + 0.8)
-            end = self._estimated_print_time(self.reactor.monotonic())
-            if not d.set_reference(start, end, self.diagnostic_baseline_span):
-                raise gcmd.error("Unstable or missing idle force samples")
-            for _ in range(self.diagnostic_count):
-                if not d.active or d.limit_hit or not self._diagnostic_ready(generation):
-                    break
-                start = toolhead.get_last_move_time()
-                d.capture(start)
-                self.gcode.run_script_from_command(
-                    f"G1 E{pulse:.3f} F{speed * 60:.3f}"
-                )
-                d.extruded_mm += pulse
-                end = toolhead.get_last_move_time()
-                self.gcode.run_script_from_command("M400")
-                self.reactor.pause(self.reactor.monotonic() + 0.3)
-                if not d.active or not self._diagnostic_ready(generation):
-                    break
-                if d.limit_hit:
-                    break
-                # Last nominal duration lies within the queued move, avoiding
-                # any gap inserted by the toolhead when restarting from idle.
-                start = max(start, end - pulse / speed)
-                if not d.record_pulse(start, end):
-                    break
-            if not d.active or not self._diagnostic_ready(generation):
-                d.abort()
-            else:
-                d.finish(
-                    expected_pulses=self.diagnostic_count,
-                    low_g=low, high_g=high,
-                )
-        except Exception:
-            d.abort()
-            self._recovery.fail("diagnostic exception")
-            self._publish_event("recovery_failed", reason="diagnostic exception")
-            logging.exception("filament_force free-air diagnosis failed")
-            raise
-        finally:
-            if saved and generation == self._diag_generation and self.actions.print_stats_state() == "paused":
-                self.gcode.run_script_from_command("RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0")
-            self._window.reset()
-            self._unlock_baseline()
-            self._last_e_pos = None
-            self._last_e_time = None
-        means = ",".join(f"{p.mean_g:.1f}" for p in d.pulses) or "-"
-        peaks = ",".join(f"{p.peak_g:.1f}" for p in d.pulses) or "-"
-        contact_possible = (
-            d.result is Diagnosis.FLOW_COMPATIBLE and self._diag_first_layer
-        )
-        msg = (
-            f"filament_force free-air: {d.result.value}; mean_g={means}; "
-            f"peak_g={peaks}; extruded_mm={d.extruded_mm:.2f}; "
-            f"first_layer_contact_possible={int(contact_possible)}; "
-            f"speed={speed:.3f}; reference_match={int(matched)}"
-        )
-        logging.info(msg)
-        self.last_msg = msg
-        gcmd.respond_info(msg)
-        if generation != self._diag_generation:
-            return
-        if not self._diagnostic_ready(generation):
-            self._recovery.fail("diagnostic context changed")
-            return
-        self._publish_event("diagnosis_result", result=d.result.value,
-                            diagnostic_speed_mm_s=speed, reference_compatible=matched,
-                            pulse_means_g=[p.mean_g for p in d.pulses],
-                            pulse_peaks_g=[p.peak_g for p in d.pulses],
-                            extruded_mm=d.extruded_mm)
-        if d.result is Diagnosis.RESTRICTION_SUSPECTED:
-            self._publish_event("jam_confirmed", result=d.result.value)
-            self._recovery.state = RecoveryState.CONFIRMED_JAM
-            mean = max((p.mean_g for p in d.pulses), default=0.0)
-            peak = max((p.peak_g for p in d.pulses), default=0.0)
-            try:
-                self.gcode.run_script_from_command(
-                    f"{_CONFIRMED_JAM_ACTION} TOOL={self.active_tool}"
-                    f" SOURCE={self._diag_trip_source} FORCE_G={self._incident_force:.3f}"
-                    f" DIAG_MEAN_G={mean:.3f} DIAG_PEAK_G={peak:.3f}"
-                    f" E_SPEED={speed:.3f} TARGET={self.actions.pending_target:.2f}"
-                    f" FIRST_LAYER={int(self._diag_first_layer)} RESULT={d.result.value}"
-                )
-            finally:
-                if self.actions.is_printing() and not self._jam_action_paused():
-                    self.gcode.run_script_from_command("PAUSE\nM400")
-        elif d.result is Diagnosis.FLOW_COMPATIBLE:
-            self._recovery.state = RecoveryState.WAITING_RECOVERY
-            if recover and matched:
-                self._resume_after_diagnosis(generation)
-        else:
-            self._recovery.fail(d.result.value)
-            self._publish_event("recovery_failed", reason=d.result.value)
-
-    def _resume_after_diagnosis(self, generation: int) -> None:
-        ctl = self.first_layer
-        recovery = self._recovery
-        first = self._incident_layer == 1
-        if (
-            not self.auto_resume_enabled or not self._incident_recoverable
-            or self._incident_layer is None or not self.enabled or self.suppress
-            or not self._diagnostic_ready(generation)
-            or not self.actions.has_template.get(MonitorTemplate.RESUME)
-        ):
-            self.gcode.respond_info("filament_force: auto resume unavailable; remains paused")
-            return
-        tool = self.actions.pending_tool
-        key = tool if tool >= 0 else -1
-        bin_i = force_signal.speed_bin_index(self._incident_speed, self.speed_bin_edges)
-        if (key, bin_i) in self._restored_bins or (key, -1) in self._restored_bins:
-            recovery.fail("reference still validating")
-            return
-        book = self._book_for(tool)
-        ref = self._force_reference(book, bin_i)
-        if ref is None:
-            recovery.fail("missing learned reference")
-            return
-        now = self.reactor.monotonic()
-        step = 0.0
-        if first:
-            if (not ctl.enabled or not self._diag_first_layer
-                or ctl.adjustments >= ctl.max_adjustments
-                or ctl.applied_mm + ctl.step_mm > self.first_layer_z_max_total + 1e-8
-                or (ctl.last_adjusted_at is not None
-                    and now - ctl.last_adjusted_at < ctl.cooldown_s)
-                or any(p.mean_g > ctl.max_force_g for p in self._diag.pulses)):
-                recovery.fail("first-layer adjustment gate refused")
-                return
-            step = ctl.step_mm
-        elif recovery.attempts >= self.auto_resume_max_attempts:
-            recovery.fail("automatic resume budget exhausted")
-            return
-        # Require a qualified resume template. For Z correction, shift the
-        # PAUSE_STATE that Kalico actually restores, rather than the current
-        # parked coordinate system (which RESTORE_GCODE_STATE would overwrite).
-        move = cast(Any, self.printer.lookup_object("gcode_move", None))
-        states = getattr(move, "saved_states", None)
-        old_state = states.get("PAUSE_STATE") if isinstance(states, dict) else None
-        expected_origin: float | None = None
-        updated: dict[str, object] | None = None
-        if step:
-            try:
-                z, homed = self._first_layer_z_position()
-                if not homed or z is None:
-                    raise ValueError("Z not homed")
-                updated = shifted_pause_state(old_state, step)
-                saved = cast(dict[str, list[float]], updated)
-                expected_origin = saved["homing_position"][2]
-                th = self.printer.lookup_object("toolhead")
-                status = th.get_status(now)
-                if not (status["axis_minimum"].z <= saved["last_position"][2]
-                        <= status["axis_maximum"].z):
-                    raise ValueError("shifted pause position outside Z limits")
-            except Exception:
-                recovery.fail("incompatible or unsafe PAUSE_STATE")
-                logging.exception("filament_force cannot shift pause state")
-                return
-        recovery.state = RecoveryState.RESUMING
-        recovery.attempts += 1
-        self._recovery_total += 1
-        self._reset_stability()
-        recovery.before_z = (ref.score(self._incident_force).z_score
-                             if self._diag_trip_source == "band" else None)
-        target = self.actions.pending_target
-        try:
-            self.actions.run_template_if_set(MonitorTemplate.RECOVER, {
-                "TOOL": tool, "TARGET": target, "REASON": "jam",
-                "MSG": self.last_msg,
-            })
-            if not self._diagnostic_ready(generation):
-                raise RuntimeError("resume preparation changed diagnostic context")
-            if updated is not None:
-                if not isinstance(states, dict) or states.get("PAUSE_STATE") is not old_state:
-                    raise RuntimeError("pause state changed during resume preparation")
-                states["PAUSE_STATE"] = updated
-            book.clear_streaks()
-            self._window.reset()
-            self._unlock_baseline()
-            self._unretract_remaining = 0.0
-            self._last_e_pos = self._last_e_time = None
-            self._after_idle = True
-            # Clear only immediately before the qualified underlying resume.
-            self.actions.clear_pending()
-            self.actions.do_resume(None)
-            if generation != self._diag_generation:
-                return
-            if self._jam_action_paused():
-                raise RuntimeError("resume did not clear pause")
-            if expected_origin is not None:
-                actual = self._current_z_origin()
-                if actual is None or abs(actual - expected_origin) > 1e-6:
-                    raise RuntimeError("resume did not restore corrected Z offset")
-                ctl.record_adjustment(self.reactor.monotonic())
-                self._recovery_z_origin = actual
-            recovery.start_verification(self.reactor.monotonic(), self.recovery_verify_timeout)
-            if step:
-                self._publish_event("z_adjusted", step_mm=step, total_mm=ctl.applied_mm)
-            self._publish_event("recovery_started", attempts=recovery.attempts)
-            self._arm()
-            self.reactor.register_callback(lambda _t: self._watch_recovery(generation))
-            self.gcode.respond_info("filament_force: resumed; checking frozen force model")
-        except Exception:
-            logging.exception("filament_force automatic resume failed")
-            if generation != self._diag_generation:
-                return
-            # If the adjusted origin took effect, own it even on later failure.
-            if updated is not None and expected_origin is not None:
-                actual = self._current_z_origin()
-                if actual is not None and abs(actual - expected_origin) <= 1e-6:
-                    if self._recovery_z_origin != actual:
-                        ctl.record_adjustment(self.reactor.monotonic())
-                        self._recovery_z_origin = actual
-                elif isinstance(states, dict) and states.get("PAUSE_STATE") is updated:
-                    states["PAUSE_STATE"] = old_state
-            self._pause_recovery("resume failed", tool, target)
-
-    def _pause_recovery(self, reason: str, tool: int, target: float) -> None:
-        self._recovery.fail(reason)
-        self._reset_stability()
-        self._publish_event("recovery_failed", reason=reason)
-        self.actions.set_pending(tool=tool, target=target, reason="jam")
-        self.gcode.respond_info(f"filament_force: recovery stopped: {reason}")
-        if self.actions.in_print_job() and not self._jam_action_paused():
-            self.gcode.run_script_from_command("PAUSE\nM400")
-
-    def _watch_recovery(self, generation: int) -> None:
-        while generation == self._diag_generation and self._recovery.state is RecoveryState.VERIFYING:
-            now = self.reactor.monotonic()
-            if now >= self._recovery.deadline:
-                self._stop_verification(generation, "verification timeout")
-                return
-            self.reactor.pause(min(now + 0.5, self._recovery.deadline))
-
-    def _stop_verification(self, generation: int, reason: str) -> None:
-        with self.gcode.get_mutex():
-            if generation != self._diag_generation or self._recovery.state is not RecoveryState.VERIFYING:
-                return
-            self._pause_recovery(reason, self.active_tool, self.actions.extruder_target())
-
-    def _verify_recovery_window(self, book: force_signal.ToolForceBook,
-                                bin_i: int, force: float) -> None:
-        ref = self._force_reference(book, bin_i)
-        key = self.active_tool if self.active_tool >= 0 else -1
-        if ref is None or (key, bin_i) in self._restored_bins or (key, -1) in self._restored_bins:
-            self._recovery.healthy = 0
-            return  # no trusted healthy evidence; independent timeout remains active
-        band = ref.score(force)
-        if book.runout.learned:
-            run = book.runout.mean_stdev()
-            low = force_signal.score_level(
-                force, run.mean, run.stdev, high_sigma=self.high_sigma,
-                min_delta_g=self.min_delta_g, drop_ratio=self.drop_ratio,
-                runout_max_level_g=self.runout_max_level_g,
-            )
-            if low.kind is force_signal.AnomalyKind.LOW:
-                band = low
-        first = self._incident_layer == 1
-        needed = self.first_layer_verify_windows if first else self.auto_resume_verify_windows
-        recovery = self._recovery
-        before = recovery.before_z
-        if recovery.observe(band, needed):
-            book.clear_streaks()
-            self._publish_event("recovery_verified", attempts=recovery.attempts,
-                                before_z_score=before, after_z_score=band.z_score,
-                                improvement=(1 - band.z_score / before
-                                             if before is not None and before > 0 else None))
-            self._reset_stability()
-            self.gcode.respond_info("filament_force: recovery verified")
-            return
-        if band.kind is force_signal.AnomalyKind.NONE or recovery.bad < self.confirm_windows:
-            return
-        generation = self._diag_generation
-        can_retry = (
-            band.kind is force_signal.AnomalyKind.HIGH
-            and (not first or recovery.improved(band.z_score, self.first_layer_min_improvement))
-            and (self.first_layer.adjustments < self.first_layer.max_adjustments if first
-                 else recovery.attempts < self.auto_resume_max_attempts)
-        )
-        if can_retry:
-            self.reactor.register_callback(
-                lambda _t: self._trip(TripKind.JAM, f"{force:.0f}g", source="band",
-                                      force_g=force, expected_generation=generation)
-            )
-        else:
-            self.reactor.register_callback(
-                lambda _t: self._stop_verification(generation, "force not recovered")
-            )
-
-    def _force_reference(self, book: force_signal.ToolForceBook,
-                         bin_i: int) -> ForceReference | None:
-        hist = book.bin_hist(bin_i)
-        if not hist.learned:
-            return None
-        stats = hist.mean_stdev()
-        ref = ForceReference(stats.mean, stats.stdev, self.high_sigma,
-                             self.min_delta_g, self.drop_ratio, self.runout_max_level_g)
-        return ref if ref.usable() else None
-
-    def cmd_FILAMENT_FORCE_DIAG_READY(self, gcmd: GCodeCommand) -> None:
-        if (self._recovery.state is not RecoveryState.PREPARING
-            or not self._jam_action_paused()
-            or gcmd.get_int("CLEARANCE", 0, minval=0, maxval=1) != 1):
-            raise gcmd.error("Diagnostic clearance only accepted during paused preparation")
-        self._recovery.clearance = True
-
-    def _auto_diagnose(self, generation: int) -> None:
-        deadline = self.reactor.monotonic() + 5.0
-        while generation == self._diag_generation and self._recovery.state is RecoveryState.WAITING_DIAGNOSIS:
-            if self._diagnostic_ready(generation):
-                try:
-                    self.gcode.run_script(
-                        f"FILAMENT_FORCE_DIAGNOSE CLEARANCE=1 GENERATION={generation} RECOVER=1"
-                    )
-                except Exception:
-                    if generation == self._diag_generation:
-                        self._recovery.fail("automatic diagnosis failed")
-                    logging.exception("filament_force auto diagnosis failed")
-                return
-            now = self.reactor.monotonic()
-            if now >= deadline:
-                self._recovery.fail("pause or diagnostic readiness timeout")
-                return
-            self.reactor.pause(min(now + 0.1, deadline))
-
-    def _register_jam_action(self, config: ConfigWrapper) -> None:
-        self._custom_jam_action = any(
-            section.get_name().split()[-1].upper() == _JAM_ACTION
-            for section in config.get_prefix_sections("gcode_macro ")
-        )
-        if not self._custom_jam_action:
-            self.gcode.register_command(_JAM_ACTION, self._default_jam_action)
-        if not any(section.get_name().split()[-1].upper() == _CONFIRMED_JAM_ACTION
-                   for section in config.get_prefix_sections("gcode_macro ")):
-            self.gcode.register_command(_CONFIRMED_JAM_ACTION, self._default_confirmed_jam_action)
-
-    def _default_confirmed_jam_action(self, _gcmd: GCodeCommand) -> None:
-        self.gcode.respond_info("filament_force: free-air high resistance; inspect while paused")
-
-    def _default_jam_action(self, _gcmd: GCodeCommand) -> None:
-        """Pause after a learned-band filament jam."""
-        if not self._jam_action_paused():
-            self.gcode.run_script_from_command("PAUSE\nM400")
-
-    def _jam_action_paused(self) -> bool:
-        pause = self.printer.lookup_object("pause_resume", None)
-        if pause is not None:
-            return bool(pause.get_status(self.reactor.monotonic()).get("is_paused"))
-        return self.actions.print_stats_state() == "paused"
-
-    def _run_jam_action(self, tool: int, target: float, force_g: float) -> None:
-        self.actions.set_pending(tool=tool, target=target, reason=TripKind.JAM.value)
-        self._recovery.prepare()
-        generation = self._diag_generation
-        self.gcode.respond_info(f"{self.last_msg}. Preparing diagnosis.")
-        try:
-            if not self._jam_action_paused():
-                self.gcode.run_script_from_command("PAUSE\nM400")
-            if generation != self._diag_generation:
-                return
-            if not self._jam_action_paused():
-                self._recovery.fail("pause not acknowledged")
-                self._publish_event("recovery_failed", reason="pause not acknowledged")
-                return
-            self.actions.run_template_if_set(MonitorTemplate.JAM, {
-                "TOOL": tool, "REASON": "jam", "MSG": self.last_msg, "TARGET": target,
-            })
-            self.gcode.run_script_from_command(
-                f"{_JAM_ACTION} TOOL={tool} FORCE_G={force_g:.3f}"
-                f" TARGET={target:.2f} FIRST_LAYER={int(self._diag_first_layer)}"
-                f" SOURCE={self._diag_trip_source} E_SPEED={self._incident_speed:.3f}"
-            )
-            self.gcode.run_script_from_command("M400")
-            if generation != self._diag_generation:
-                return
-            if not self._jam_action_paused():
-                self.gcode.run_script_from_command("PAUSE\nM400")
-                self._recovery.fail("preparation did not remain paused")
-                return
-            self._recovery.state = RecoveryState.WAITING_DIAGNOSIS
-            if self.diagnostic_enabled and self.diagnostic_auto and self._recovery.clearance:
-                self.reactor.register_callback(lambda _t: self._auto_diagnose(generation))
-        except Exception:
-            self._recovery.fail("preparation strategy failed")
-            self._publish_event("recovery_failed", reason="preparation strategy failed")
-            logging.exception("filament_force pre-diagnosis strategy failed")
-            if self.actions.is_printing() and not self._jam_action_paused():
-                self.gcode.run_script_from_command("PAUSE\nM400")
-
-    def _trip(
-        self, kind: TripKind, detail: str,
-        *, source: str = "hard", force_g: float = 0.0,
-        expected_generation: int | None = None,
-    ) -> None:
-        if expected_generation is not None and expected_generation != self._diag_generation:
-            return
-        if self._triggering or self.actions.pending_recheck:
-            return
-        generation = self._diag_generation
-        self._triggering = True
-        try:
-            with self.gcode.get_mutex():
-                if generation != self._diag_generation or self.actions.pending_recheck:
-                    return
-                self._handle_trip(kind, detail, source, force_g)
-        finally:
-            self._triggering = False
-
-    def _handle_trip(
-        self, kind: TripKind, detail: str, source: str, force_g: float
-    ) -> None:
-        printing = self.actions.is_printing()
-        if not printing and not self._test_runout:
-            return
-        was_verifying = self._recovery.state is RecoveryState.VERIFYING
-        self._diag_generation += 1
-        self._reset_stability()
-        self._incident_force = force_g
-        self._incident_speed = self._last_e_speed if source != "hard" else (
-            self._live_e_speed if self._live_e_at is not None
-            and self.reactor.monotonic() - self._live_e_at <= 2 * self.poll_interval else 0.0
-        )
-        self._incident_layer = None
-        self._incident_recoverable = source in ("band", "hard") and not (was_verifying and source == "hard")
-        self._spike.abort()
-        tool = self.active_tool
-        target = self.actions.extruder_target()
-        self.last_trip = kind
-        self._diag_attempted = False
-        self._diag = FreeAirDiagnostic()
-        self._diag_trip_source = source
-        self._diag_first_layer = False
-        if kind is TripKind.JAM:
-            try:
-                stats_obj = self.printer.lookup_object("print_stats", None)
-                if stats_obj is not None:
-                    layer = (stats_obj.get_status(self.reactor.monotonic()).get("info") or {}).get("current_layer")
-                    self._incident_layer = layer if type(layer) is int and layer > 0 else None
-                    z, homed = self._first_layer_z_position()
-                    self._diag_first_layer = (
-                        type(layer) is int and layer == 1 and homed
-                        and z is not None and math.isfinite(z)
-                        and 0 <= z <= self.first_layer.max_height_mm
-                    )
-            except Exception:
-                logging.exception("filament_force: could not capture trip layer")
-        self.last_msg = f"filament_force {kind.value} ({detail}; source={source})"
-        if printing and getattr(self, "event_enabled", False):
-            try:
-                stats_obj = self.printer.lookup_object("print_stats", None)
-                filename = stats_obj.get_status(self.reactor.monotonic()).get("filename", "") if stats_obj is not None else ""
-                self._incident_id = None
-                self._incident_filename = str(filename or "")
-                event = self._publish_event(
-                    "jam_detected" if kind is TripKind.JAM else "runout_detected",
-                    source=source, force_g=force_g, layer=self._incident_layer,
-                    tool=tool, e_speed_mm_s=self._incident_speed, target_c=target,
-                    filename=filename, window=self._event_journal.trace(
-                        self._force_ref if self._force_ref_locked else None),
-                    detection_length_mm=self.detection_length,
-                    absolute_limit_g=self.oh_shit_force,
-                )
-                if event is not None:
-                    self._incident_id = str(event["event_id"])
-            except Exception:
-                logging.exception("filament_force trip telemetry failed")
-        if kind is TripKind.RUNOUT:
-            self._recovery.fail("runout")
-            try:
-                self.actions.run_template_if_set(MonitorTemplate.RUNOUT, {
-                    "TOOL": tool, "REASON": kind.value,
-                    "MSG": self.last_msg, "TARGET": target,
-                })
-            except Exception:
-                logging.exception("filament_force: runout hook failed")
-        if not printing:
-            self._log_info(f"{self.last_msg}. Idle test - no pause.")
-        elif self.actions.in_print_job():
-            if kind is TripKind.JAM:
-                self._run_jam_action(tool, target, force_g)
-            else:
-                self.actions.soft_pause(
-                    f"{self.last_msg}. Pausing - fix filament, then RESUME.",
-                    tool=tool,
-                    target=target,
-                    reason=kind.value,
-                    from_command=True,
-                )
-                self.gcode.run_script_from_command("M400")
-
-    def _reset_stability(self) -> None:
-        self._stable_since = self._stable_last = None
-        self._stable_windows = 0
-
-    def _note_stability(self, now: float, healthy: bool) -> None:
-        if not healthy:
-            self._reset_stability()
-            return
-        if self._stable_last is None or not 0 <= now - self._stable_last <= self.confirm_max_gap_s:
-            self._stable_since = now
-            self._stable_windows = 0
-        self._stable_last = now
-        self._stable_windows += 1
-        if (self._stable_since is not None
-            and now - self._stable_since >= self.auto_resume_reset_s
-            and self._stable_windows >= self.auto_resume_verify_windows):
-            self._recovery.attempts = 0
-            self._reset_stability()
-
-    def _publish_event(self, kind: str, **fields: Any) -> dict[str, Any] | None:
-        if not getattr(self, "event_enabled", False):
-            return None
-        try:
-            fields.setdefault("filename", self._incident_filename)
-            event = self._event_journal.emit(
-                kind, host_monotonic_s=self.reactor.monotonic(),
-                incident_id=self._incident_id, **fields)
-            # Native Klippy listeners are notified outside the fault action.
-            # Exceptions in observers must not prevent PAUSE.
-            self.reactor.register_callback(
-                lambda _t: self._notify_event(kind, event))
-            return event
-        except Exception:
-            logging.exception("filament_force event telemetry failed")
-            return None
-
-    def _notify_event(self, kind: str, event: dict[str, Any]) -> None:
-        try:
-            self.printer.send_event("filament_force:" + kind, event)
-        except Exception:
-            logging.exception("filament_force event listener failed")
-
     def get_status(self, eventtime: float) -> dict[str, Any]:
         del eventtime
         book = self._book_for(self.active_tool)
@@ -2157,9 +1261,18 @@ class FilamentForce:
             high_bound = band.high_bound
             last_z = hist.last_z_score
         return {
+            "protection_fault": self._protection_fault,
+            "sensor_last_sample_age_s": self._sample_health.age(self.reactor.monotonic()),
+            "window_quality": self._window_quality,
+            "invalid_windows": self._invalid_windows,
             "recovery_state": self._recovery.state.value,
             "recovery_attempts": self._recovery.attempts,
             "recovery_total_attempts": self._recovery_total,
+            "recovery_incident_attempts": self._recovery.incident_attempts,
+            "recovery_ordinary_attempts": self._recovery.ordinary_attempts,
+            "recovery_manual_attempts": self._recovery.manual_attempts,
+            "recovery_job_max_attempts": self.auto_resume_job_max_attempts,
+            "z_ownership": self._z_ownership.status(),
             "events": self._event_journal.status(),
             "recovery_healthy_windows": self._recovery.healthy,
             "recovery_failure": self._recovery.failure,
@@ -2220,6 +1333,7 @@ class FilamentForce:
             "sigma_jam": 1 if self.sigma_jam else 0,
             "oh_shit_force": self.oh_shit_force,
             "last_oh_shit_cal_peak_g": self._cal.last_peak_g,
+            "pause_context": self._pause_context.status(),
             "pending_recheck": self.actions.pending_recheck,
             "pending_tool": self.actions.pending_tool,
             "last_trip": self.last_trip.value if self.last_trip is not None else "",
@@ -2318,7 +1432,7 @@ class FilamentForce:
                     for part in bins_raw.split(",")
                     if part.strip()
                 )
-                self.speed_bin_edges = force_signal.normalise_speed_bin_edges(
+                self.speed_bin_edges = force_model.normalise_speed_bin_edges(
                     edges
                 )
             except ValueError as exc:
@@ -2446,8 +1560,18 @@ class FilamentForce:
             f" source={self._diag_trip_source or '-'}\n"
             f"  recovery={self._recovery.state.value}"
             f" attempts={self._recovery.attempts}"
+            f" ordinary={self._recovery.ordinary_attempts}/{self.auto_resume_max_attempts}"
+            f" incident={self._recovery.incident_attempts}"
+            f" job_total={self._recovery_total}/{self.auto_resume_job_max_attempts}"
+            f" manual={self._recovery.manual_attempts}"
             f" verified={self._recovery.healthy}"
-            f" failure={self._recovery.failure or '-'}"
+            f" failure={self._recovery.failure or '-'}\n"
+            f"  protection_fault={self._protection_fault or '-'}"
+            f" sensor_age_s={self._sample_health.age(self.reactor.monotonic())}\n"
+            f"  z_owned={self._z_ownership.applied_mm:.3f}mm"
+            f" staged={self._z_ownership.staged_step:.3f}mm"
+            f" cleanup_pending={int(self._z_ownership.cleanup_pending)}"
+            f" uncertain={int(self._z_ownership.uncertain)}"
         )
 
     cmd_FILAMENT_FORCE_SET_TOOL_help = (
@@ -2485,6 +1609,8 @@ class FilamentForce:
     )
 
     def cmd_FILAMENT_FORCE_RESET(self, gcmd: GCodeCommand) -> None:
+        if self.actions.pending_recheck or self._pause_context.owned:
+            raise gcmd.error("filament_force: resolve or cancel the fault pause before resetting model")
         if self._recovery.state in (RecoveryState.PREPARING, RecoveryState.RESUMING, RecoveryState.VERIFYING):
             raise gcmd.error("filament_force: cannot reset model during recovery")
         if self._diag.active:
@@ -2523,56 +1649,6 @@ class FilamentForce:
     cmd_FILAMENT_FORCE_RESUME_help = (
         "Resume after a filament_force soft pause (runs recover_gcode then resume)"
     )
-
-    def cmd_FILAMENT_FORCE_RESUME(self, gcmd: GCodeCommand) -> None:
-        if self._diag.active:
-            raise gcmd.error("filament_force: diagnosis still running")
-        velocity = gcmd.get("VELOCITY", None)
-        if self._recovery.state in (RecoveryState.PREPARING, RecoveryState.RESUMING):
-            raise gcmd.error("filament_force: recovery strategy still running")
-        self._diag_generation += 1
-        self._recovery.state = RecoveryState.MONITORING
-        self._recovery.clearance = False
-        self._reset_stability()
-        if not self.actions.pending_recheck:
-            if self.actions.in_print_job():
-                self.actions.do_resume(velocity)
-            else:
-                gcmd.respond_info("filament_force: nothing pending")
-            return
-        tool = self.actions.pending_tool
-        target = self.actions.pending_target
-        reason = self.actions.pending_reason
-        self.actions.clear_pending()
-        book = self._book_for(tool if tool >= 0 else self.active_tool)
-        book.clear_streaks()
-        tool_key = tool if tool >= 0 else self.active_tool
-        tool_key = tool_key if tool_key >= 0 else -1
-        for key in self._restored_bins:
-            if key[0] == tool_key:
-                self._restored_bins[key] = 0
-        self._jam_above_since = None
-        self._window.reset()
-        self._spike.abort()
-        self.actions.run_template_if_set(
-            MonitorTemplate.RECOVER,
-            {
-                "TOOL": tool,
-                "TARGET": target,
-                "REASON": reason,
-                "MSG": self.last_msg,
-            },
-        )
-        if not self.actions.in_print_job():
-            gcmd.respond_info(
-                f"filament_force: cleared {reason or 'pending'} lockout"
-                " (not printing, skip RESUME)"
-            )
-            return
-        gcmd.respond_info(
-            f"filament_force: clearing {reason or 'pending'} pause, resuming"
-        )
-        self.actions.do_resume(velocity)
 
     cmd_FILAMENT_FORCE_SUPPRESS_help = (
         "Suppress scoring during probe/toolchange: "

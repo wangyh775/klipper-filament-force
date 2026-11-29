@@ -2,7 +2,7 @@
 
 简体中文 | [English](USER_GUIDE.md) · [首页](../README.zh-CN.md)
 
-> 依据 main 提交 25b359b。自动诊断、恢复、Z 补偿均须显式启用，尚未完成实机验收。
+> 依据 #6/#7 整合后的 v0.2；配图为示意。自动诊断、恢复、Z 补偿均须显式启用，尚未完成实机验收。
 
 ## 调试顺序
 
@@ -45,7 +45,7 @@
 | 非首层自动恢复 | True | True | True | False |
 | 完整反馈 | True | True | True | True |
 
-方案 2–4 须设置低于设备允许载荷、实测为正的 diagnostic_force_limit，并验证 3 mm/s 的流量（或设定已验证速度）。方案 2：暂停、安全停靠后执行 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1，预期输出结果且保持暂停。方案 3：验证设备专用准备宏，仅在实际安全浮空后 M400 再调用 FILAMENT_FORCE_DIAG_READY CLEARANCE=1；配置非空 resume_gcode 调用真实底层恢复路径。方案 4：额外验证 PAUSE_STATE、正向间隙、轴限位、current_layer=1 及偏移清理。无人值守前须监督实机验证。first_layer_z_enabled=False 时首层诊断仍暂停，不会转入普通自动恢复。
+方案 2–4 须设置低于设备允许载荷、实测为正的 diagnostic_force_limit，并验证 3 mm/s 的流量（或设定已验证速度）。方案 2：暂停、安全停靠后执行 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1，预期输出结果且保持暂停。方案 3：验证设备专用准备宏，仅在实际安全浮空后 M400 再调用 FILAMENT_FORCE_DIAG_READY CLEARANCE=1；配置实测兼容的 resume_gcode 或自定义 RESUME_ACTION 调用真实底层恢复路径。方案 4：额外验证 PAUSE_STATE、正向间隙、轴限位、current_layer=1 及偏移清理。无人值守前须监督实机验证。first_layer_z_enabled=False 时首层诊断仍暂停，不会转入普通自动恢复。
 
 接口示例（注释为有意保留的占位，不是可直接运行的运动方案）：
 
@@ -63,4 +63,4 @@ first_layer_z_enabled: False
 
 ## 换刀与人工恢复接口
 
-换刀前 FILAMENT_FORCE_SUPPRESS_BEGIN，拾取后 FILAMENT_FORCE_SUPPRESS_END TOOL=n，仅停放后无工具时不带 TOOL。单工具一般无需使用。自定义 RESUME 需检查 printer.filament_force.pending_recheck，并仅在故障排除后进入 FILAMENT_FORCE_RESUME；底层恢复宏与插件调用不可递归。原 INDX 及恢复宏完整示例保留于 [英文手册](USER_GUIDE.md#existing-toolchanger-and-manual-resume-integration)，使用前核对本机宏名称、坐标及路径。
+换刀前 FILAMENT_FORCE_SUPPRESS_BEGIN，拾取后 FILAMENT_FORCE_SUPPRESS_END TOOL=n，仅停放后无工具时不带 TOOL。单工具一般无需使用。普通暂停使用原生 RESUME，故障暂停在排除原因后使用 FILAMENT_FORCE_RESUME；默认恢复动作调用原生 RESUME 时，不得在原生宏中反向调用故障恢复命令。原 INDX 及恢复宏完整示例保留于 [英文手册](USER_GUIDE.md#existing-toolchanger-and-manual-resume-integration)，使用前核对本机宏名称、坐标及路径。

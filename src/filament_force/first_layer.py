@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from collections.abc import Sequence
+
+from .z_strategy import fixed_step
 
 
 @dataclass
@@ -52,6 +55,20 @@ class FirstLayerZControl:
             if now - self.last_adjusted_at < self.cooldown_s:
                 return False
         return True
+
+    def recovery_step(self, *, first_layer_confirmed: bool, now: float,
+                      max_total_mm: float, pulse_means_g: Sequence[float]) -> float | None:
+        """Existing post-diagnosis gate; preserve actual recovery semantics."""
+        if (not self.enabled or not first_layer_confirmed
+                or self.adjustments >= self.max_adjustments):
+            return None
+        step = fixed_step(step_mm=self.step_mm, applied_mm=self.applied_mm,
+                          max_total_mm=max_total_mm)
+        if (step is None or (self.last_adjusted_at is not None
+                and now - self.last_adjusted_at < self.cooldown_s)
+                or any(force > self.max_force_g for force in pulse_means_g)):
+            return None
+        return step
 
     def record_adjustment(self, now: float) -> None:
         """Commit only after the Z-adjust G-code succeeded."""

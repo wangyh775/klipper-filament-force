@@ -2,7 +2,7 @@
 
 English | [简体中文](ALGORITHM.zh-CN.md) · [Home](../README.md)
 
-> Reference: main commit 25b359b. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
 
 ![Fig. 3. Synthetic force windows; the dashed levels are illustrative.](media/en/03-windows.svg)
 
@@ -37,3 +37,6 @@ For n stored levels, μ = ΣLᵢ/n and σ = √(Σ(Lᵢ−μ)²/n): population s
 For restored bin b, require |Lₖ−μ_b| ≤ ε_b and class NONE, where ε_b = max(3σ_b, min_delta_g, 0.15μ_b). For a restored global reference, use known-bin consistency when available, otherwise its own tolerance; the global classification must not be LOW. All relevant matches are required for three consecutive matching windows; persistent mismatches use confirm_windows. Do not reset an unresolved fault or silently train it.
 
 Absolute force is evaluated only when armed, unsuppressed, outside active calibration/diagnosis, baseline locked, forward E seen and no pending recheck. It may also trip during travel after forward E; the host queues a pause callback, not a hardware emergency stop. Independent physical protection is still required. See [recovery](RECOVERY.md).
+
+
+Current sample qualification, learning order and restored-model validation: [principles](principles.md).

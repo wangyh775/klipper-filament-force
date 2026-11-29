@@ -2,7 +2,7 @@
 
 English | [简体中文](TESTING.zh-CN.md) · [Home](../README.md)
 
-> Reference: main commit 25b359b. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
 
 ## Automated checks
 
@@ -27,3 +27,5 @@ Existing tests cover pure force windows, restored references, model persistence,
 | Remote bridge | One source event per ID in SQLite; matching payload; lifecycle events separate; reconnect and Hermes delivery |
 
 Run tests in stages, keep automatic features disabled until relevant checks pass. Never intentionally overload a high-temperature system for a test. Record firmware SHA, plugin SHA, configuration, material, temperatures, force cap and outcomes. Outstanding: queued motion cancellation, full ADC archive, hardware acceptance.
+
+Pinned-baseline differential and fault-injection validation: [H validation](H_VALIDATION.md).

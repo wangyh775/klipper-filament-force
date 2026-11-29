@@ -2,7 +2,7 @@
 
 English | [简体中文](INSTALL.zh-CN.md) · [Home](../README.md)
 
-> Reference: main commit 25b359b. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
 
 ## Install / upgrade
 
@@ -35,3 +35,5 @@ post_update_script: install.sh
 ```
 
 For rollback stop printing, disable the include, restore the previous CFG and model backup, or check out a known working commit and rerun installer; restart. Do not downgrade with an incompatible model file.
+
+Optional named Moonraker notifications require separately installing the component and configuring [filament_force_events]; see [events](events.md).
