@@ -85,6 +85,10 @@ def _resolve_load_cell(sensor: object) -> LoadCell:
 
 
 class FilamentForce:
+    # Set by fault_controller during weak-hook registration.
+    _custom_jam_action: bool
+    _custom_resume_action: bool
+
     @property
     def _incident_state(self) -> IncidentContext:
         # Also supports legacy test/extension construction without __init__.
