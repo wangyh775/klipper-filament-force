@@ -13,7 +13,7 @@ import random
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, TypedDict
 from unittest.mock import Mock
 
 from filament_force.force_signal import (
@@ -33,7 +33,14 @@ from filament_force.filament_force import FilamentForce, OhShitCal, SpikeCheck
 
 EDGES = (1., 2., 4., 7.)
 PROFILE: dict[str, object] = {"profile": "synthetic-PEEK", "speed_bins": list(EDGES)}
-SCORE = {"high_sigma": 4., "min_delta_g": 15., "drop_ratio": .35,
+class ScoreArgs(TypedDict):
+    high_sigma: float
+    min_delta_g: float
+    drop_ratio: float
+    runout_max_level_g: float
+
+
+SCORE: ScoreArgs = {"high_sigma": 4., "min_delta_g": 15., "drop_ratio": .35,
          "runout_max_level_g": 80.}
 
 

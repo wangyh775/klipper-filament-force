@@ -556,3 +556,77 @@ def test_g_old_protection_callback_does_not_clear_new_ticket(monitor: FilamentFo
     assert monitor._protection_generation == 2
     assert monitor._protection_queued_at == 2.
     gcode.run_script_from_command.assert_not_called()
+
+
+def test_h_hard_force_dwell_does_not_span_sample_gap(
+    monitor: FilamentForce, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise actual sensor callback, not just the pure dwell helper."""
+    from filament_force.protection import StableBaseline
+    reactor = cast(Mock, monitor.reactor)
+    monitor._estimated_print_time = lambda now: now
+    monitor.sample_max_age_s = 1.
+    monitor.window_max_sample_gap_s = .05
+    monitor._sample_health = SampleHealth()
+    monitor._resume_capture = None
+    monitor._diag = FreeAirDiagnostic()
+    monitor._cal = OhShitCal()
+    monitor._spike.active = False
+    monitor._last_force_sample_time = None
+    monitor._jam_above_since = None
+    monitor._force_ref_locked = True
+    monitor._force_ref = 1000.
+    monitor._seen_forward_e = True
+    monitor._baseline = StableBaseline()
+    monitor._unretract_remaining = 0.
+    monitor._e_idle_since = None
+    monitor._last_bin = 0
+    monitor.oh_shit_force = 4000.
+    monitor.jam_dwell_s = .15
+    monkeypatch.setattr(monitor, "_trip", Mock())
+    for timestamp in (1., 1.04, 1.08, 1.30, 1.34, 1.38):
+        reactor.monotonic.return_value = timestamp
+        assert monitor._force_client({"data": [[timestamp, 5500.]]})
+    reactor.register_callback.assert_not_called()
+    for timestamp in (1.42, 1.46):
+        reactor.monotonic.return_value = timestamp
+        monitor._force_client({"data": [[timestamp, 5500.]]})
+    reactor.register_callback.assert_called_once()
+    callback = reactor.register_callback.call_args.args[0]
+    callback(1.46)
+    assert cast(Mock, monitor._trip).call_args.kwargs["source"] == "hard"
+
+
+def test_h_late_diagnostic_shutdown_does_not_stop_new_job(
+    monitor: FilamentForce,
+) -> None:
+    monitor._queue_diagnostic_shutdown(FreeAirDiagnostic(limit_hit=True))
+    callback = cast(Mock, monitor.reactor).register_callback.call_args.args[0]
+    monitor._diag_generation += 1
+    callback(2.)
+    cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()
+    assert not monitor._diagnostic_stop_queued
+
+
+def test_h_event_journal_failure_never_blocks_local_jam(
+    monitor: FilamentForce, gcode: Mock, stats: Mock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from filament_force.events import EventJournal
+    monitor.event_enabled = True
+    monitor._incident_id = None
+    monitor._incident_filename = ""
+    monitor._event_journal = EventJournal()
+    monitor._force_ref_locked = False
+    monitor.detection_length = 8.
+    monitor.oh_shit_force = 4000.
+    cast(Mock, monitor.reactor).monotonic.return_value = 10.
+    monkeypatch.setattr(monitor._event_journal, "emit", Mock(side_effect=RuntimeError("journal failure")))
+    def run(script: str) -> None:
+        if script.startswith("FILAMENT_FORCE_PAUSE_ACTION"):
+            stats.get_status.return_value = {"state": "paused"}
+    gcode.run_script_from_command.side_effect = run
+    monitor._trip(TripKind.JAM, "1000g", source="band", force_g=1000.)
+    assert monitor.actions.pending_reason == "jam"
+    assert monitor._pause_context.owned
+    assert monitor._recovery.state is RecoveryState.WAITING_DIAGNOSIS
+    assert monitor._incident_id is None
