@@ -22,6 +22,7 @@ def _unlock_baseline(self: FilamentForce) -> None:
     Tool pickup changes seat preload. Scoring |F-ref| against the
     previous tool's tare looks like a jam.
     """
+    self._explicit_tare = False
     self._force_ref = 0.0
     self._force_ref_locked = False
     self._baseline.reset()

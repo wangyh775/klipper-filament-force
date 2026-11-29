@@ -44,6 +44,8 @@ def _handle_job_reset(self: FilamentForce, *args: object) -> None:
     for key in self._restored_bins:
         self._restored_bins[key] = 0
     self._jam_above_since = None
+    if getattr(self, "_explicit_tare", False):
+        self._unlock_baseline()
     if self._diag.active:
         self._diag.abort()
     self._diag_attempted = False

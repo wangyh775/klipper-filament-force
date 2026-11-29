@@ -47,6 +47,8 @@ from .z_ownership import ZOwnership
 from .pause_context import PauseContext
 from .events import EventJournal
 from .protection import SampleHealth, StableBaseline
+from .tare import TareCapture
+from . import tare_controller
 
 if TYPE_CHECKING:
     from klippy.configfile import ConfigWrapper
@@ -133,6 +135,7 @@ class FilamentForce:
     _reset_stability = recovery_controller._reset_stability
     _note_stability = recovery_controller._note_stability
     cmd_FILAMENT_FORCE_RESUME = recovery_controller.cmd_FILAMENT_FORCE_RESUME
+    cmd_FILAMENT_FORCE_TARE = tare_controller.cmd_FILAMENT_FORCE_TARE
     # protection_controller
     _unlock_baseline = protection_controller._unlock_baseline
     _protection_watchdog = protection_controller._protection_watchdog
@@ -298,6 +301,11 @@ class FilamentForce:
         self._invalid_windows = 0
         self._sample_health = SampleHealth()
         self._baseline = StableBaseline()
+        # Keep the legacy automatic software tare for existing configurations.
+        self.tare_mode = config.getchoice("tare_mode", {"auto": "auto", "manual": "manual"}, "auto")
+        self.tare_duration = config.getfloat("tare_duration", 1.0, above=0.0, maxval=5.0)
+        self._tare_capture: TareCapture | None = None
+        self._explicit_tare = False
         self._baseline_wait_since: float | None = None
         self._watchdog_started: float | None = None
         self._protection_queued = False
@@ -430,6 +438,10 @@ class FilamentForce:
         )
 
         self._register_jam_action(config)
+        self.gcode.register_command(
+            "FILAMENT_FORCE_TARE", self.cmd_FILAMENT_FORCE_TARE,
+            desc="Lock a qualified hot stationary software tare before printing",
+        )
         self.gcode.register_command(
             "FILAMENT_FORCE_Z_ACK", self.cmd_FILAMENT_FORCE_Z_ACK,
             desc="Acknowledge manually reconciled previous Z correction while idle",
@@ -630,8 +642,8 @@ class FilamentForce:
         if hasattr(self, "_event_journal"):
             self._event_journal.clear_trace()
         # A prequalified baseline belongs to this automatic recovery only.
-        if not (self._recovery.state in (RecoveryState.RESUMING, RecoveryState.VERIFYING)
-                and self._force_ref_locked):
+        if not (self._force_ref_locked and (getattr(self, "_explicit_tare", False)
+                or self._recovery.state in (RecoveryState.RESUMING, RecoveryState.VERIFYING))):
             self._unlock_baseline()
         self._last_force = 0.0
         self._e_idle_since = None
@@ -661,6 +673,11 @@ class FilamentForce:
         estimated = clock(now) if clock is not None else None
         fresh = [sample for sample in samples if self._sample_health.note(
             sample.timestamp, now, estimated=estimated, max_age_s=self.sample_max_age_s)]
+        tare = getattr(self, "_tare_capture", None)
+        if tare is not None:
+            for sample in fresh:
+                tare.note(sample)
+            return True
         capture = self._resume_capture
         if capture is not None:
             for sample in samples:
@@ -695,6 +712,7 @@ class FilamentForce:
             self._spike.note_force(sample.force)
             if (
                 not self._spike.active
+                and getattr(self, "tare_mode", "auto") == "auto"
                 and not self._force_ref_locked
                 and not self._seen_forward_e
                 and self._idle_confirmed
