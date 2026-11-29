@@ -49,6 +49,8 @@ from .events import EventJournal
 from .protection import SampleHealth, StableBaseline
 from .tare import TareCapture
 from . import tare_controller
+from .strategies import (StatisticalConfig, SpeedBinModelSource,
+                         StatisticalForceStrategy, AbsoluteForceConfig, AbsoluteForceStrategy)
 
 if TYPE_CHECKING:
     from klippy.configfile import ConfigWrapper
@@ -402,6 +404,9 @@ class FilamentForce:
         self._after_idle: bool = False
         self._unretract_remaining: float = 0.0
         self._jam_above_since: float | None = None
+        self._primary_absolute = AbsoluteForceStrategy(AbsoluteForceConfig(
+            self.oh_shit_force, self.jam_dwell_s, self.window_max_sample_gap_s))
+        self._primary_statistical: dict[int, StatisticalForceStrategy] = {}
         self._triggering: bool = False
         self._poll_timer: Any | None = None
         self._client_attached: bool = False
@@ -869,20 +874,24 @@ class FilamentForce:
             (tool_key, bin_i) in self._restored_bins
             or (tool_key, -1) in self._restored_bins
         )
-        trip = detection_policy.observe_restored(
-            book, self._restored_bins, tool_key,
-            raw_g, context.extrusion_speed, self.speed_bin_edges,
-            short_bead=context.short_bead,
-            high_sigma=self.high_sigma,
-            min_delta_g=self.min_delta_g,
-            confirm_windows=self.confirm_windows,
-            recover_windows=self.recover_windows,
-            drop_ratio=self.drop_ratio,
-            runout_max_level_g=self.runout_max_level_g,
-            trip_high=self.sigma_jam,
-            eventtime=context.eventtime,
-            max_gap_s=self.confirm_max_gap_s,
-        )
+        config = StatisticalConfig(
+            high_sigma=self.high_sigma, min_delta_g=self.min_delta_g,
+            confirm_windows=self.confirm_windows, recover_windows=self.recover_windows,
+            drop_ratio=self.drop_ratio, runout_max_level_g=self.runout_max_level_g,
+            trip_high=self.sigma_jam, max_gap_s=self.confirm_max_gap_s)
+        # Books and pending dictionaries can be replaced by runtime SET/reset.
+        strategies = getattr(self, "_primary_statistical", None)
+        if strategies is None:
+            strategies = self._primary_statistical = {}
+        strategy = strategies.get(tool_key)
+        if (strategy is None or strategy.source.book is not book
+                or strategy.source.pending is not self._restored_bins
+                or strategy.source.edges != self.speed_bin_edges):
+            strategy = StatisticalForceStrategy(
+                SpeedBinModelSource(book, self.speed_bin_edges, self._restored_bins, tool_key), config)
+            strategies[tool_key] = strategy
+        strategy.config = config
+        trip = strategy.observe_window(raw_g, context).trip
         if validating and not short_bead:
             self._ff_log("model_validate", {
                 "tool": tool_key, "bin": bin_i,

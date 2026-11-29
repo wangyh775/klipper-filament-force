@@ -9,7 +9,7 @@ from .free_air import FreeAirDiagnostic
 from .recovery import RecoveryState
 from .band_detection import TripKind
 from .signal_core import Sample, WindowLevel
-from .protection import hard_force_transition
+from .strategies import AbsoluteForceConfig, AbsoluteForceStrategy
 from .runtime_contract import ff_line as _ff_line
 
 if TYPE_CHECKING:
@@ -174,9 +174,17 @@ def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
         and not self.actions.pending_recheck
     )
     raw = abs(sample.force - self._force_ref)
-    next_since, due = hard_force_transition(
-        self._jam_above_since, sample.timestamp, eligible=oh_shit_ok,
-        force_g=raw, limit_g=self.oh_shit_force, dwell_s=self.jam_dwell_s)
+    config = AbsoluteForceConfig(self.oh_shit_force, self.jam_dwell_s,
+                                 self.window_max_sample_gap_s)
+    strategy = getattr(self, "_primary_absolute", None)
+    if strategy is None:
+        strategy = self._primary_absolute = AbsoluteForceStrategy(config)
+    # Preserve the existing host lifecycle reset and runtime SET semantics.
+    strategy.config = config
+    strategy.above_since = self._jam_above_since
+    due = strategy.observe_sample(sample, reference=self._force_ref,
+                                  eligible=oh_shit_ok)
+    next_since = strategy.above_since
     if due and not self._spike.active:
         logging.info(
             _ff_line(
