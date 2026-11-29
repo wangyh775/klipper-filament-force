@@ -412,6 +412,15 @@ def cmd_FILAMENT_FORCE_RESUME(self: FilamentForce, gcmd: GCodeCommand) -> None:
         return
     if not self._jam_action_paused() or not self._pause_context.owned:
         raise gcmd.error("filament_force: manual recovery requires an owned acknowledged fault pause")
+    # A production job must retain the original valid tare; a fault is not
+    # evidence of an unloaded nozzle. Legacy test adapters lack tare_mode.
+    job_reference = None
+    if hasattr(self, "tare_mode"):
+        age = self._sample_health.age(self.reactor.monotonic())
+        if (not self._force_ref_locked or not math.isfinite(self._force_ref)
+                or tool != self.active_tool or age is None or age >= self.sensor_timeout_s):
+            raise gcmd.error("filament_force: valid job tare and fresh sensor required; remains paused")
+        job_reference = self._force_ref
     self._diag_generation += 1
     generation = self._diag_generation
     self._recovery.state = RecoveryState.RESUMING
@@ -434,8 +443,18 @@ def cmd_FILAMENT_FORCE_RESUME(self: FilamentForce, gcmd: GCodeCommand) -> None:
         for key in self._restored_bins:
             if key[0] == (tool_key if tool_key >= 0 else -1):
                 self._restored_bins[key] = 0
+        if job_reference is not None:
+            age = self._sample_health.age(self.reactor.monotonic())
+            if (not self._force_ref_locked or self._force_ref != job_reference
+                    or self.active_tool != tool or age is None or age >= self.sensor_timeout_s):
+                raise RuntimeError("manual recovery tare or sensor changed")
         self._window.reset()
         self._unlock_baseline()
+        if job_reference is not None:
+            self._force_ref = job_reference
+            self._force_ref_locked = True
+            self._arm()
+            self._seen_forward_e = True
         self._spike.abort()
         self.actions.clear_pending()
         self._execute_fault_resume(velocity, "manual")

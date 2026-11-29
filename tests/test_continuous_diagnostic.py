@@ -121,3 +121,28 @@ def test_buffered_pretransaction_samples_not_scored() -> None:
     assert d.result is Diagnosis.RUNNING
     assert d.last_timestamp is None
     assert d.extruded_mm == 0.
+
+
+def test_force_protection_independent_of_missing_e_history() -> None:
+    d = evidence()
+    for i in range(25):
+        d.note(Sample(i * .01, 4500.), float("nan"))
+    assert d.result is Diagnosis.FORCE_LIMIT
+
+
+def test_temperature_change_restores_state_but_refuses_recovery() -> None:
+    commands: list[str] = []
+    states = iter([True, True, False])
+    with pytest.raises(RuntimeError, match="context changed after G1"):
+        run_native_extrusion(commands.append, lambda: next(states), 22., 3.,
+                             restore_ready=lambda: True)
+    assert commands[-2:] == ["M400", "RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0"]
+
+
+def test_new_job_does_not_restore_old_gcode_state() -> None:
+    commands: list[str] = []
+    with pytest.raises(RuntimeError, match="state ownership lost"):
+        run_native_extrusion(commands.append, lambda: True, 22., 3.,
+                             restore_ready=lambda: False)
+    assert commands[-1] == "M400"
+    assert not any(c.startswith("RESTORE_GCODE_STATE") for c in commands)

@@ -27,7 +27,8 @@ def validate_extrusion(distance: float, speed: float, timeout: float,
 
 def run_native_extrusion(run: Callable[[str], None], ready: Callable[[], bool],
                          distance: float, speed: float, *,
-                         submit_ready: Callable[[], bool] | None = None) -> None:
+                         submit_ready: Callable[[], bool] | None = None,
+                         restore_ready: Callable[[], bool] | None = None) -> None:
     """One finite native G1, not cancellable by PAUSE; caller owns safety bounds.
 
     Always drain before restoring the logical E coordinate/override state.
@@ -44,9 +45,18 @@ def run_native_extrusion(run: Callable[[str], None], ready: Callable[[], bool],
     finally:
         # A G1 may enqueue motion before raising; always attempt to drain.
         run("M400")
-        if not ready():
-            raise RuntimeError("diagnostic context changed after G1")
-        run("RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0")
+        if restore_ready is None:
+            if not ready():
+                raise RuntimeError("diagnostic context changed after G1")
+            run("RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0")
+        else:
+            # Temperature/force failure must not leave M83 or overrides
+            # installed, but never restore state into a different job/tool.
+            if not restore_ready():
+                raise RuntimeError("diagnostic state ownership lost after G1")
+            run("RESTORE_GCODE_STATE NAME=_FF_DIAG_STATE MOVE=0")
+            if not ready():
+                raise RuntimeError("diagnostic context changed after G1")
 
 
 @dataclass
@@ -76,7 +86,7 @@ class ContinuousEvidence:
             self.result = Diagnosis.INCONCLUSIVE
 
     def note(self, sample: Sample, position: float) -> None:
-        if not all(isfinite(x) for x in (sample.timestamp, sample.force, position)):
+        if not all(isfinite(x) for x in (sample.timestamp, sample.force)):
             self.invalidate()
             return
         if self.start_print_time is not None and sample.timestamp < self.start_print_time:
@@ -88,6 +98,11 @@ class ContinuousEvidence:
         if self.session.note_sample(sample):
             self.result = Diagnosis.FORCE_LIMIT
         if previous is not None and not 0 < sample.timestamp - previous <= self.session.max_sample_gap_s + 1e-9:
+            self.invalidate()
+            return
+        # Protection is independent of the E history lookup; an unavailable
+        # position invalidates scoring, but must not mask a force trip.
+        if not isfinite(position):
             self.invalidate()
             return
         last = self.start_position if self.last_position is None else self.last_position

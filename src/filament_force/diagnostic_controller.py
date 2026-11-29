@@ -150,6 +150,13 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     def context_ready() -> bool:
         return d.active and self._diagnostic_ready(generation)
 
+    def restore_ready() -> bool:
+        return (generation == self._diag_generation and self._diag is d
+                and self.actions.print_stats_state() == "paused"
+                and self.actions.pending_recheck
+                and self.actions.pending_tool == self.active_tool
+                and toolhead.get_extruder() is self._extruder)
+
     def ready_to_submit() -> bool:
         current = self.reactor.monotonic()
         age = self._sample_health.age(current)
@@ -164,7 +171,7 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
             raise RuntimeError("diagnostic context or sensor not ready")
         run_native_extrusion(self.gcode.run_script_from_command,
                              context_ready, distance, speed,
-                             submit_ready=ready_to_submit)
+                             submit_ready=ready_to_submit, restore_ready=restore_ready)
         # Let buffered force samples covering the final motion arrive.
         self.reactor.pause(self.reactor.monotonic() + self.sample_max_age_s)
     except Exception:

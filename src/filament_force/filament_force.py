@@ -712,13 +712,17 @@ class FilamentForce:
                 logging.exception("filament_force continuous diagnostic context check failed")
             for sample in fresh:
                 try:
-                    if self._extruder is None:
-                        continuous.invalidate()
-                        break
                     if continuous.generation is not None and continuous.generation != self._diag_generation:
                         continuous.invalidate()
                         break
-                    continuous.note(sample, float(self._extruder.find_past_position(sample.timestamp)))
+                    position = float("nan")
+                    try:
+                        if self._extruder is not None:
+                            position = float(self._extruder.find_past_position(sample.timestamp))
+                    except Exception:
+                        # Still feed the sample to the model-free protection.
+                        logging.debug("filament_force diagnostic E history unavailable", exc_info=True)
+                    continuous.note(sample, position)
                     if continuous.result is Diagnosis.FORCE_LIMIT and not continuous.limit_reported:
                         continuous.limit_reported = True
                         self._publish_event("diagnosis_force_limit",

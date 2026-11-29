@@ -90,3 +90,17 @@ strategy remains statistical_force. Arbitrary CFG-selected third-party
 algorithms and model-specific training/serialization/verification are
 not yet supported; new plugins must be integrated into those paths before
 automatic recovery can rely on them.
+
+
+## H — targeted fault review
+
+- Model-free hard-force evaluation continues when E history is missing or
+  nonfinite; statistical scoring fails closed.
+- Native G-code transaction restores overrides after a temperature-related
+  context failure if the same fault/job/tool owns the saved state; never
+  restore state into a different job.
+- Manual fault resume retains the valid job tare and requires a fresh sensor;
+  if the reference is lost, remain paused rather than re-taring a loaded
+  nozzle. Existing physical clearance and operator correction still required.
+- Software tests cannot certify physical stopping, force margins, or actual
+  flow. Hardware qualification is still required.
