@@ -9,12 +9,13 @@ from dataclasses import asdict
 from contextlib import nullcontext
 from copy import deepcopy
 import json
+import asyncio
 import random
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, TypedDict
-from unittest.mock import Mock
+from unittest.mock import Mock, AsyncMock
 
 from filament_force.force_signal import (
     ToolForceBook, ToolForceHistory, Sample, EWindowAccumulator,
@@ -26,6 +27,7 @@ from filament_force.first_layer import FirstLayerZControl
 from filament_force.recovery import ForceReference, Recovery, shifted_pause_state
 from filament_force.protection import SampleHealth, StableBaseline
 from filament_force.events import EventJournal
+from filament_force_events import FilamentForceEvents, KINDS
 from filament_force.pause import MonitorActions
 from filament_force.pause_context import PauseContext
 from filament_force.z_ownership import ZOwnership
@@ -318,12 +320,51 @@ def host_case(mode: str) -> dict[str, Any]:
             "triggering":m._triggering}
 
 
+def moonraker() -> dict[str, Any]:
+    config=Mock()
+    server=config.get_server.return_value
+    api=server.lookup_component.return_value
+    api.get_object_list=AsyncMock(return_value=["filament_force"])
+    journal=EventJournal()
+    journal.boot_id="a"*32
+    for i in range(80):
+        journal.note(Sample(1.+i*.01,500.+i))
+    window=journal.trace(200.)
+    first=journal.emit("jam_detected",window=window)
+    second=journal.emit("jam_confirmed",incident_id=first["event_id"],window=journal.incident_window(first["event_id"]))
+    api.subscribe_objects=AsyncMock(return_value={"filament_force":{"events":[second,first]}})
+    bridge=FilamentForceEvents(config)
+    asyncio.run(bridge._ready())
+    callback=api.subscribe_objects.call_args.kwargs["callback"]
+    callback({"filament_force":{"events":[first,second]}},1.)
+    malformed=deepcopy(second)
+    malformed["seq"]=True
+    callback({"filament_force":{"events":[malformed,None]}},2.)
+    bridge._disconnect()
+    pause=journal.emit("pause",incident_id=first["event_id"])
+    callback({"filament_force":{"events":[pause]}},3.)
+    api.subscribe_objects.return_value={"filament_force":{"events":journal.status()}}
+    asyncio.run(bridge._ready())
+    new=EventJournal()
+    new.boot_id="b"*32
+    new.emit("sensor_fault",window=new.trace(None))
+    bridge._status({"filament_force":{"events":new.status()}},4.)
+    sends=[list(c.args) for c in server.send_event.call_args_list]
+    assert len(sends)==4
+    assert sends[0][1]["window"]==window
+    assert sends[1][1]["incident_id"]==first["event_id"]
+    assert len(KINDS)==11
+    return {"kinds":list(KINDS),"registrations":[list(c.args) for c in server.register_notification.call_args_list],
+            "subscriptions":[list(c.args) for c in api.subscribe_objects.call_args_list],
+            "sends":sends}
+
+
 def run_case(case: str) -> Any:
     if case.startswith("detection-"):
         return detection(int(case.split("-")[1]))
     if case.startswith("host-"):
         return host_case(case[5:])
-    return {"signal":signal,"diagnosis":diagnosis_recovery,"persistence":persistence}[case]()
+    return {"signal":signal,"diagnosis":diagnosis_recovery,"persistence":persistence,"moonraker":moonraker}[case]()
 
 
 if __name__=="__main__":

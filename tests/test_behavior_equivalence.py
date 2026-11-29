@@ -43,7 +43,7 @@ def probe(src: Path, case: str) -> Any:
 
 
 @pytest.mark.parametrize("case",["detection-7","detection-42","detection-2026",
-    "signal","diagnosis","persistence","host-band","host-hard",
+    "signal","diagnosis","persistence","moonraker","host-band","host-hard",
     "host-model_validation","host-runout","host-pause_exception",
     "host-macro_exception","host-watchdog"])
 def test_pinned_baseline_replay(baseline_src: Path, case: str) -> None:

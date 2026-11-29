@@ -1,4 +1,4 @@
-# Framework refactoring / 框架升级 (phases A1–G)
+# Framework refactoring / 框架升级 (phases A1–H)
 
 Baseline: PR #6 at `1437f0899b807af7c87bdb235d2a369d5d3e3acc`. Stacked draft only; no deployment or new features.
 
@@ -23,3 +23,5 @@ Additional independent boundaries: protection.hard_force_transition (pure dwell)
 G review: replace redundant forwarding bodies with explicit class method bindings; retain method names, arguments, callback registration, test overrides and original execution order. Pure recovery imports only band scoring; runtime code uses concrete owning modules rather than compatibility facades where practical. Event adapter uses a small structural host port, model shutdown ownership moves to fault control. The controller bodies still use the shared Klippy host (protection ~57, fault ~63, diagnostic ~50, recovery ~81, persistence ~48 distinct field/method names before G); no claim of complete dependency inversion. A separate safety fix gives queued protection generation ownership and resets the queue at job boundary; stale callbacks cannot erase newer tickets. This was present in #6, not a new feature.
 
 G import isolation: the package resolves its original public Klippy entrypoints lazily, retaining their identities and discoverability. A fresh-process test verifies that importing pure model, recovery, scoring and protection primitives does not load the runtime adapter or detection pipeline. Explicit method bindings preserve bound signatures and instance overrides; their defining module changes intentionally.
+
+H: pinned #6 differential replay uses real baseline source blobs and isolated subprocesses. Synthetic deterministic traces cover learning/confirmation, restores, sample quality, free-air analysis, recovery and Z policy, schema-1 model snapshots, mocked host pause/diagnosis failure paths and Moonraker forwarding. CI requires the baseline revision (full checkout). H adds fault injection at ADC dwell gaps, stale diagnostic callbacks, journal exceptions, atomic-write failure and Z staging/commit/reconciliation boundaries. Diagnostic stop latch generation ownership is an explicit safety fix, not an algorithm change; G's protection ticket correction is likewise excluded from strict equivalence. See H_VALIDATION.md for scope and deployment gates. Shared-host controller coupling and physical printer validation remain outstanding.
