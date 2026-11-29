@@ -58,10 +58,13 @@ The hard-force and statistical detection paths converge on a shared fault lifecy
 ├── install.py                    # Installer
 ├── install.sh                    # Shell entrypoint
 ├── docs/
-│   ├── ALGORITHM.md / .zh-CN.md
-│   ├── ARCHITECTURE.md / .zh-CN.md
-│   ├── CONFIGURATION.md / .zh-CN.md
-│   ├── ...                       # Diagnosis, recovery, events and user guides
+│   ├── ALGORITHM.md
+│   ├── ALGORITHM.zh-CN.md
+│   ├── ARCHITECTURE.md
+│   ├── ARCHITECTURE.zh-CN.md
+│   ├── CONFIGURATION.md
+│   ├── CONFIGURATION.zh-CN.md
+│   ├── ...                       # Other bilingual diagnosis, recovery and user guides
 │   ├── examples/                 # Event payload examples
 │   └── media/
 │       ├── en/                   # English SVG diagrams
@@ -109,7 +112,7 @@ If the firmware checkout is elsewhere, change the path. See [installation and up
 
 **2. Configure**
 
-The installer can offer to copy `filament_force.cfg` into `~/printer_data/config/` when run interactively. If you decline, the destination does not exist, or installation is non-interactive, copy the example manually (change the path if your printer uses a different config directory):
+The installer can offer to copy `filament_force.cfg` into `~/printer_data/config/` when run interactively. If you decline the prompt or installation is non-interactive, copy the example manually (change the path if your printer uses a different config directory):
 
 ```bash
 mkdir -p ~/printer_data/config

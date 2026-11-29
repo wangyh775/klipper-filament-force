@@ -58,10 +58,13 @@
 ├── install.py                    # 安装器
 ├── install.sh                    # Shell 安装入口
 ├── docs/
-│   ├── ALGORITHM.md / .zh-CN.md
-│   ├── ARCHITECTURE.md / .zh-CN.md
-│   ├── CONFIGURATION.md / .zh-CN.md
-│   ├── ...                       # 诊断、恢复、事件与用户手册
+│   ├── ALGORITHM.md
+│   ├── ALGORITHM.zh-CN.md
+│   ├── ARCHITECTURE.md
+│   ├── ARCHITECTURE.zh-CN.md
+│   ├── CONFIGURATION.md
+│   ├── CONFIGURATION.zh-CN.md
+│   ├── ...                       # 其他双语诊断、恢复与用户手册
 │   ├── examples/                 # 事件载荷示例
 │   └── media/
 │       ├── en/                   # 英文 SVG 图
@@ -109,7 +112,7 @@ cd klipper-filament-force
 
 **2. 配置**
 
-安装器在交互模式下可以询问是否将 `filament_force.cfg` 复制到 `~/printer_data/config/`。如果没有选择复制、目标目录尚不存在，或安装过程为非交互模式，请手动复制示例文件（若打印机使用其他配置目录，请替换路径）：
+安装器在交互模式下可以询问是否将 `filament_force.cfg` 复制到 `~/printer_data/config/`。如果没有选择复制，或安装过程为非交互模式，请手动复制示例文件（若打印机使用其他配置目录，请替换路径）：
 
 ```bash
 mkdir -p ~/printer_data/config
