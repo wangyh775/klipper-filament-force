@@ -1,16 +1,45 @@
-# Algorithm module boundaries / 算法模块边界
+# Architecture and module boundaries
 
-This is an extraction-only refactor. Existing configuration, model JSON schema/fingerprint, force window math, detection thresholds, first-layer fixed step, pause/resume and Moonraker event schema are unchanged. No new model or control strategy is enabled.
+[简体中文](algorithm-boundaries.zh-CN.md) | English
 
-- force_signal.py: calibrated samples, filtering and forward-E windows; legacy names are compatibility exports.
-- force_model.py: speed-bin selection, rolling sample storage, mean/stdev and existing count-only maturity.
-- learning_policy.py: existing admission predicates (initial learning, healthy band, 90% lower drift gate, cross-reference and restored validation gate).
-- detection_policy.py: thresholds, anomaly classification, per-tool confirmation, restored validation. ToolForceHistory is a compatibility subclass of the pure rolling history; ToolForceBook coordinates per-bin and global histories. The model layer does not depend on detection.
-- first_layer.py: existing eligibility, recovery gate and adjustment counters.
-- z_strategy.py: pure fixed-step and cumulative budget calculation.
-- recovery.py: diagnostic reference, recovery verification and saved coordinate transformation.
-- filament_force.py: Klippy adapter and orchestration; the existing execution transaction remains here.
+```mermaid
+flowchart TD
+ A["Calibrated load cell"] --> S["signal_core: force and E windows"]
+ E["E position and time"] --> S
+ A --> H["protection_controller"]
+ S --> Q{"Qualified window?"}
+ Q -->|yes| P["detection_pipeline"]
+ Q -->|repeated invalid| H
+ P --> M["force_model / learning_policy"]
+ P --> B["band_detection / confirmation"]
+ B --> F["fault_controller / IncidentContext"]
+ H --> F
+ F --> D["diagnostic_controller / free_air"]
+ D --> R["recovery_controller / Z transaction"]
+ R --> F
+ M --> J["model_codec / json_store"]
+ F --> T["event_adapter / EventJournal"]
+ T --> N["Moonraker"]
+ F --> G["Klippy actions / shutdown"]
+ R --> G
+```
 
-The detection entrypoint observe_restored now accepts allow_learn=False, without disabling scoring or confirmation. The default True preserves existing behavior. The existing legacy short-bead filter still skips both detection and learning. New learning gates must be discussed separately; restored reference validation and model maturity have not been changed. Persistence uses the existing ToolForceBook adapter and format.
+| Module | Responsibility |
+|---|---|
+| `signal_core / calibration / context` | Signal primitives, calibration, context |
+| `force_model / learning_policy` | Rolling statistics and admission |
+| `band_detection / confirmation` | Read-only score and confirmation state |
+| `detection_pipeline` | Existing ordered orchestration; composition not inheritance |
+| `force_signal / detection_policy` | Compatibility exports |
+| `protection / protection_controller` | Hard dwell, baseline, watchdog |
+| `incident / pause_context / fault_controller` | Incident and pause ownership, actions |
+| `free_air / diagnostic_policy / diagnostic_controller` | Pulse analysis, planning, execution |
+| `first_layer / z_strategy / z_transaction / z_ownership` | Eligibility, fixed step, transaction, ledger |
+| `recovery / recovery_controller` | Verification and execution |
+| `model_codec / model_store / model_lifecycle / json_store` | Schema, adapter, checkpoints, atomic IO |
+| `events / event_adapter / filament_force_events.py` | Journal, event port, Moonraker bridge |
+| `filament_force.py` | Host state and scheduling |
 
-本轮仅提取模块边界，不改变算法、默认参数、模型文件格式及指纹、事件协议或恢复策略。force_model 独立负责速度分组及滚动统计；learning_policy 负责已有学习准入；detection_policy 负责异常评分、连续确认及恢复模型验证；first_layer 负责首层资格与计数；z_strategy 仅负责固定步长及累计预算；主模块负责 Klippy 对接和执行协调。ToolForceHistory / ToolForceBook 保留兼容适配，force_signal 保留旧导入名称。observe_restored 可通过 allow_learn=False 禁止模型更新但保留异常判断，默认不改变。尚未新增首层/转角/加减速学习门控、收敛判据、自适应补偿、双模型或放大补偿上限。原有恢复执行事务仍在主模块；不新增框架或 Monitor 依赖。
+ToolForceHistory composes RollingForceHistory and ConfirmationState. Pure modules import independently. Controllers still share concrete host state; this is partial dependency inversion. PR #6 extended the sampling fingerprint, so earlier main models may be incompatible; PR #7 preserves #6 schema/fingerprint. No Monitor dependency or new algorithms.
+
+[Principles](principles.md) · [G review](ARCHITECTURE_REVIEW_G.md) · [H validation](H_VALIDATION.md)

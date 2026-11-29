@@ -6,9 +6,38 @@
 
 [简体中文](README.zh-CN.md) | English
 
-Pauses the print on filament runout or a jam, using the toolhead load cell.
+A modular load-cell-based extrusion fault detection, diagnosis and bounded recovery framework for Klipper/Kalico. The v0.2 candidate is PR #7; hardware qualification remains outstanding.
 
 Needs `[load_cell_probe]` or `[load_cell]` (Kalico or Klipper).
+
+## Documentation
+
+[Configuration reference](docs/configuration.md) · [Illustrated principles](docs/principles.md) · [Module architecture](docs/algorithm-boundaries.md) · [Diagnosis and recovery](docs/diagnostic-recovery.md) · [H validation](docs/H_VALIDATION.md)
+
+![Synthetic force bands (not measured)](docs/media/force-bands.svg)
+
+```mermaid
+flowchart TD
+ A["Calibrated load cell"] --> S["signal_core: force and E windows"]
+ E["E position and time"] --> S
+ A --> H["protection_controller"]
+ S --> Q{"Qualified window?"}
+ Q -->|yes| P["detection_pipeline"]
+ Q -->|repeated invalid| H
+ P --> M["force_model / learning_policy"]
+ P --> B["band_detection / confirmation"]
+ B --> F["fault_controller / IncidentContext"]
+ H --> F
+ F --> D["diagnostic_controller / free_air"]
+ D --> R["recovery_controller / Z transaction"]
+ R --> F
+ M --> J["model_codec / json_store"]
+ F --> T["event_adapter / EventJournal"]
+ T --> N["Moonraker"]
+ F --> G["Klippy actions / shutdown"]
+ R --> G
+```
+
 
 ## Install
 
@@ -32,7 +61,7 @@ is not `~/klipper` (e.g. `./install.sh ~/kalico`). The script can copy
 Restart Klipper when no print is running. The installer preserves an existing CFG;
 merge new options manually. To update, run `git pull --ff-only` in the plugin
 repository, rerun `./install.sh` with the same firmware path, then restart.
-The experimental recovery branch is not the stable main branch.
+The v0.2 candidate is on refactor/filament-force-framework (PR #7), not main.
 
 Moonraker update manager:
 
@@ -49,18 +78,9 @@ post_update_script: install.sh
 
 ## First use
 
-1. Load filament.
-2. `FILAMENT_FORCE_CAL_OH_SHIT` - cools the hotend, then pushes into the
-   cold nozzle to set the jam stop. Do not run this during a print.
-3. `SAVE_CONFIG` - writes `oh_shit_force` into `printer.cfg`. If that
-   option is in `filament_force.cfg`, delete it or SAVE_CONFIG will refuse.
-4. Optional: `FILAMENT_FORCE_TEST_RUNOUT RETRACT=30 TEMP=220` should report
-   a runout in the console.
+Verify sensor calibration, hot stationary baseline, stream quality and safe load. Keep diagnosis, auto-resume and first-layer correction off until qualified. Cold-extrusion calibration is optional and intentionally high-load, not a first-use requirement. Do not duplicate oh_shit_force in includes and SAVE_CONFIG. Run a supervised healthy learning print and inspect FILAMENT_FORCE_QUERY. Use debug_log: True and quiet: False (or FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0) for learning logs.
 
-Detection is on. `FILAMENT_FORCE_SET ENABLE=0` turns it off.
-
-On a trip: fix the filament, then `RESUME`. If nothing was wrong:
-`FILAMENT_FORCE_RESET` then `RESUME`.
+Resolve module-owned faults before FILAMENT_FORCE_RESUME. Native PAUSE/RESUME is separate; do not reset a pending fault to bypass lockout.
 
 ## Persistent force model
 
@@ -176,8 +196,7 @@ already queued move. Low, mixed, missing data or force-cap results stay
 paused. Healthy force is not proof of actual extrusion.
 
 Automatic recovery is separately opt-in (`auto_resume_enabled: True`),
-requires a tested explicit `resume_gcode` calling the underlying resume
-path, a known layer, a validated matching reference, and the same tool
+requires a tested explicit `resume_gcode` or custom `FILAMENT_FORCE_RESUME_ACTION` calling the underlying resume path, a known layer, a validated matching reference, and the same tool
 and temperature. The manual command remains diagnostic-only unless
 `RECOVER=1` is explicitly passed. The first-layer gate is separately
 controlled by `first_layer_z_enabled`. Non-first-layer recovery does
@@ -321,7 +340,7 @@ Skipped with `probe_busy` if a probe, trip, or cal is already running.
 - `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` - preparation macro acknowledgment
 - `FILAMENT_FORCE_QUERY` - current state
 - `FILAMENT_FORCE_SET_TOOL TOOL=n`
-- `FILAMENT_FORCE_RESET [TOOL=n]` - clear history after a false trip
+- `FILAMENT_FORCE_RESET [TOOL=n]` - clear obsolete history only after resolving/cancelling any pending fault
 - `FILAMENT_FORCE_RESUME [VELOCITY=v]`
 - `FILAMENT_FORCE_SUPPRESS ENABLE=0|1`
 - `FILAMENT_FORCE_SUPPRESS_BEGIN` - call before park or pickup
