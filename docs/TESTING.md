@@ -24,7 +24,7 @@ Existing tests cover pure force windows, restored references, model persistence,
 | Non-first recovery | Normal diagnosis; correct resume path; healthy windows and bounded retry |
 | First-layer correction | Positive gap confirmed physically; PAUSE_STATE restoration, cumulative limit and cleanup |
 | Failure/cancel/restart | No stale callback or unintended resume; check owned offset |
-| Remote bridge | One source event per ID in SQLite; matching payload; lifecycle events separate; reconnect and Hermes delivery |
+| Remote bridge | One source event per ID at consumer; matching payload; lifecycle events separate; reconnect |
 
 Run tests in stages, keep automatic features disabled until relevant checks pass. Never intentionally overload a high-temperature system for a test. Record firmware SHA, plugin SHA, configuration, material, temperatures, force cap and outcomes. Outstanding: queued motion cancellation, full ADC archive, hardware acceptance.
 

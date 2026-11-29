@@ -23,6 +23,8 @@ English | [简体中文](USER_GUIDE.zh-CN.md) · [Home](../README.md)
 | `FILAMENT_FORCE_CHECK_SPIKE` | Presence check; not continuous jam detection |
 | `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1 [RECOVER=1]` | Free-air test; default no auto resume |
 | `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` | Safe-park acknowledgment within preparation |
+| `FILAMENT_FORCE_PAUSE` | Request module-owned fault pause |
+| `FILAMENT_FORCE_Z_ACK CONFIRM=1` | Acknowledge physically reconciled Z ledger at idle; no motion |
 | `FILAMENT_FORCE_RESUME [VELOCITY=v]` | Fault recovery |
 | `FILAMENT_FORCE_SET_TOOL TOOL=n` | Active tool |
 | `FILAMENT_FORCE_SUPPRESS ENABLE=0/1` | Suppress during tool change |
@@ -102,4 +104,6 @@ FILAMENT_FORCE_SUPPRESS_END
 
 ## Resume
 
-Use native RESUME for ordinary pauses. Resolve the cause of an acknowledged module-owned fault before calling FILAMENT_FORCE_RESUME. The underlying resume hook must not call the lifecycle command recursively. See [pause/resume](pause-resume.md).
+Use native RESUME for ordinary pauses. Resolve the cause of an acknowledged module-owned fault before calling FILAMENT_FORCE_RESUME. The underlying resume hook must not call the lifecycle command recursively. See [pause/resume](RECOVERY.md).
+
+Presence-test overrides: SPIKE_G, RETRACT, EXTRA_PRIME, FEEDRATE (mm/s); default retract 3 mm and prime 3.2 mm. Inspect last_probe_spike and last_probe_delta_g in a later macro. Do not perform during normal printing. RESET is refused while a fault is pending; otherwise clears selected/all history and queues a checkpoint. See [model](FORCE_MODEL.md) and [recovery](RECOVERY.md).

@@ -147,4 +147,4 @@ Restored model: the relevant saved references are validated against eligible win
 
 Source navigation: [signal_core.py](../src/filament_force/signal_core.py) · [protection_controller.py](../src/filament_force/protection_controller.py) · [protection.py](../src/filament_force/protection.py) · [force_model.py](../src/filament_force/force_model.py) · [band_detection.py](../src/filament_force/band_detection.py) · [detection_pipeline.py](../src/filament_force/detection_pipeline.py) · [confirmation.py](../src/filament_force/confirmation.py) · [filament_force.py](../src/filament_force/filament_force.py).
 
-[Full configuration](CONFIGURATION.md) · [Recovery](diagnostic-recovery.md) · [Validation](H_VALIDATION.md)
+[Full configuration](CONFIGURATION.md) · [Diagnosis](DIAGNOSTIC.md) · [Recovery](RECOVERY.md) · [Validation](TESTING.md)

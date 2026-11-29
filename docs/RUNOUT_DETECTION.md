@@ -27,7 +27,7 @@ recover_windows: 2
 probe_retract_mm: 3.0
 probe_extra_prime_mm: 0.2
 probe_spike_g: 50.0
-probe_feedrate: 30.0
+probe_feedrate: 30.0 # mm/s; qualify hardware speed
 ```
 
 [Model](FORCE_MODEL.md) · [Jam detection](JAM_DETECTION.md) · [Fault lifecycle](RECOVERY.md)

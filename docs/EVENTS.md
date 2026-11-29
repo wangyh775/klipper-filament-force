@@ -152,7 +152,7 @@ Pause/resume events include pause_id, pause_owner, pause_reason, pause_incident_
 | attempts | integer | Consecutive recovery attempts |
 | before_z_score, after_z_score, improvement | number/null | Normalized metrics, may be null or outside 0–1 |
 
-Snapshot is generated in the host fault callback, not at the precise sensor threshold timestamp; it can include samples later than the triggering sample. Window summaries have a separate 32-entry retention, not necessarily the same 30 s. Do not correlate host and MCU clocks by subtraction. Observers must be nonblocking; no network, disk or actuation in native event listeners. External consumer delivery is separate. A FAILED state may occur without recovery_failed.
+Snapshot is generated in the host fault callback, not at the precise sensor threshold timestamp; it can include samples later than the triggering sample. Window summaries have a separate 32-entry retention, not necessarily the same 30 s. Do not correlate host and MCU clocks by subtraction. Observers must be nonblocking; no network, disk or actuation in native event listeners. External consumer delivery is separate. Inspect live status as well; event delivery is best effort.
 
 [Complete synthetic fixture](examples/jam-event.json) for integration testing (no physical fault or actual recorded data).
 
