@@ -46,15 +46,7 @@ recover_gcode 和 M400 后采集新静止基准 0.8 s，预留 0.25 s 到达时�
 
 ## Z 补偿事务
 
-```mermaid
-flowchart TD
- A["检查 PAUSE_STATE 与 Z 限位"] --> B["持久化补偿意图"]
- B --> C["暂存修正坐标"]
- C --> D["恢复并读取实际原点"]
- D -->|符合预期| E["提交账本及计数"]
- D -->|旧原点且状态未被替换| F["回滚"]
- D -->|无法确认| G["uncertain：人工核对"]
-```
+![Z 补偿持久化事务](media/zh-CN/recovery-flow.svg)
 
 Z 账本为独立于模型 profile 的崩溃持久化 JSON。修改 PAUSE_STATE 前暂存并 fsync；仅实际原点符合期望才提交。回滚要求旧原点及保存状态身份不变。空闲清理仅原点匹配时 MOVE=0，核对后清除。旧进程未完成、损坏或歧义记录置 cleanup_pending/uncertain 并阻止自动恢复；看门狗保护新任务。禁止跨重启自动撤销。取消受影响任务，空闲人工核对实际坐标后 FILAMENT_FORCE_Z_ACK CONFIRM=1；ACK 不移动或修改坐标。写盘失败锁定恢复。检查 applied_mm、staged_step_mm、origin_mm、before_mm、expected_mm、cleanup_pending、uncertain。须实机验证文件系统延迟和正向间隙方向。
 

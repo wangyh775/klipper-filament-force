@@ -46,15 +46,7 @@ After recover_gcode and M400, acquire a fresh stationary 0.8 s baseline with 0.2
 
 ## Z transaction
 
-```mermaid
-flowchart TD
- A["Check PAUSE_STATE and Z limits"] --> B["Persist correction intent"]
- B --> C["Stage corrected coordinates"]
- C --> D["Execute resume; read actual origin"]
- D -->|expected origin| E["Commit ledger and counters"]
- D -->|old origin and unchanged state| F["Rollback"]
- D -->|ambiguous| G["Uncertain: manual reconciliation"]
-```
+![Persistent Z transaction](media/en/recovery-flow.svg)
 
 The Z ledger is crash-persistent JSON, independent of model profile. Stage and fsync before changing PAUSE_STATE; commit only on observed expected origin. Rollback requires old origin and unchanged saved-state identity. Idle cleanup uses MOVE=0 only if current origin matches; verify before clearing. Unfinished, malformed or ambiguous previous-process records set cleanup_pending/uncertain and block auto recovery; watchdog protects a new job. Never undo across restarts. Cancel affected job, reconcile physical coordinates at idle, then FILAMENT_FORCE_Z_ACK CONFIRM=1; ACK never moves or changes coordinates. Disk failure locks out recovery. Inspect applied_mm, staged_step_mm, origin_mm, before_mm, expected_mm, cleanup_pending and uncertain. Filesystem latency and positive gap direction require hardware validation.
 

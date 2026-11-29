@@ -30,20 +30,7 @@ Before model updates, existing mature speed-bin and global runout references gat
 
 ## Learning and persistence lifecycle
 
-```mermaid
-flowchart TD
- A["Qualified E window"] --> B{"Restored reference pending?"}
- B -->|yes| V["Validate; freeze learning"]
- V -->|persistent mismatch| P["Conservative fault pause"]
- V -->|three matches| A
- B -->|no| C{"Pre-update cross-reference admission?"}
- C -->|no| D["Keep reference"]
- C -->|yes| E["Mature: normal and at least 90% mean"]
- E --> F["Bounded FIFO; update statistics"]
- D --> G["Score HIGH then global LOW"]
- F --> G
- F --> J["Detached snapshot and atomic JSON"]
-```
+![Model admission, validation and persistence](media/en/force-model-flow.svg)
 
 Each tool has a separate global history for LOW. Before updates, a mature bin must classify NONE and a mature global reference must not classify LOW. Mature histories admit normal levels at or above 90% of their mean. Unlearned data are not independently proven healthy. Restored speed bin: NONE and |x−μ| ≤ max(3σ, δ, 0.15μ). Restored global reference uses known-bin consistency when available, otherwise its own tolerance, and must not be LOW. Three consecutive matching windows validate; persistent mismatch at confirm_windows can pause instead of relearning. Learning freezes while relevant references are pending.
 

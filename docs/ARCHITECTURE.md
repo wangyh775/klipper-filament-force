@@ -6,27 +6,7 @@ English | [简体中文](ARCHITECTURE.zh-CN.md) · [Home](../README.md)
 
 ![System overview](media/en/01-system.svg)
 
-```mermaid
-flowchart TD
- A["Calibrated load cell"] --> S["signal_core: force and E windows"]
- E["E position and time"] --> S
- A --> H["protection_controller"]
- S --> Q{"Qualified window?"}
- Q -->|yes| P["detection_pipeline"]
- Q -->|repeated invalid| H
- P --> M["force_model / learning_policy"]
- P --> B["band_detection / confirmation"]
- B --> F["fault_controller / IncidentContext"]
- H --> F
- F --> D["diagnostic_controller / free_air"]
- D --> R["recovery_controller / Z transaction"]
- R --> F
- M --> J["model_codec / json_store"]
- F --> T["event_adapter / EventJournal"]
- T --> N["Moonraker"]
- F --> G["Klippy actions / shutdown"]
- R --> G
-```
+![Module architecture](media/en/architecture-flow.svg)
 
 | Module | Responsibility |
 |---|---|

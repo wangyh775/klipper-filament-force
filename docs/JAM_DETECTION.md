@@ -8,22 +8,7 @@ English | [简体中文](JAM_DETECTION.zh-CN.md) · [Home](../README.md)
 
 There are two primary first-stage jam algorithms: hard-force threshold plus dwell, and adaptive statistical HIGH detection based on the extrusion-force model. They operate in parallel when eligible. Restored-model validation is an integrity gate and conservative fault path, not a third independent primary detector. LOW/runout, sensor health protection, free-air diagnosis and recovery verification have separate responsibilities.
 
-```mermaid
-flowchart TD
- A["Calibrated samples F(t)"] --> Q["Sampling validity / armed state / locked baseline"]
- Q --> H["Raw absolute force difference"]
- H --> D{"Threshold and continuous dwell?"}
- Q --> R["Trailing moving average: 50 ms"]
- R --> W["Non-overlapping forward-E windows: 7 mm"]
- E["Commanded E motion"] --> W
- W --> B["Qualified window: level and speed bin"]
- B --> M["Rolling model: last 16 admitted levels; mature at 5"]
- M --> S{"HIGH for 3 eligible windows?"}
- D -->|yes| J["Suspected jam: fault pause"]
- S -->|yes| J
- S -->|no| W
- J --> F["Optional free-air diagnosis / manual inspection"]
-```
+![Two primary jam detection algorithms](media/en/jam-detection-flow.svg)
 
 ## 2. Absolute-force threshold and dwell
 

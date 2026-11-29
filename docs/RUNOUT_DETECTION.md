@@ -12,17 +12,7 @@ $$D=\min(r\mu_g,D_{\max}),\qquad \mathrm{LOW}\iff \mu_g\ge\delta\ \land\ x_k\le 
 
 Below mean floor δ, LOW is disabled. r=drop_ratio 0.35, Dmax=runout_max_level_g 80 g, δ=min_delta_g 15 g. At μg=500 g, D=80 g; a drop to 150 g alone is not LOW. Global history matures at 5 and holds 16. LOW uses pre-update reference. Default three eligible LOW classifications confirm; HIGH maps to NONE for the global confirmation and resets streak. Shared qualification, skips and gap rules apply. LOW also gates learning. Runout emits runout_detected, executes optional runout_gcode, requests fault pause, not auto JAM diagnosis/recovery.
 
-```mermaid
-flowchart TD
- A["Qualified E window"] --> B{"Global reference mature?"}
- B -->|no| C["Admit if permitted"]
- B -->|yes| D{"LOW?"}
- D -->|yes| E["Increment LOW streak"]
- E --> F{"Count reached?"}
- F -->|yes| G["runout_detected / fault pause"]
- F -->|no| A
- D -->|no| H["Reset streak; learn if permitted"]
-```
+![Global LOW detection](media/en/runout-detection-flow.svg)
 
 ## On-demand filament presence check
 

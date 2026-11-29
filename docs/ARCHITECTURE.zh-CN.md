@@ -6,27 +6,7 @@
 
 ![系统概览](media/zh-CN/01-system.svg)
 
-```mermaid
-flowchart TD
- A["标定称重传感器"] --> S["signal_core: 受力与 E 窗口"]
- E["E 位置及时间"] --> S
- A --> H["protection_controller"]
- S --> Q{"窗口合格？"}
- Q -->|是| P["detection_pipeline"]
- Q -->|重复无效| H
- P --> M["force_model / learning_policy"]
- P --> B["band_detection / confirmation"]
- B --> F["fault_controller / IncidentContext"]
- H --> F
- F --> D["diagnostic_controller / free_air"]
- D --> R["recovery_controller / Z transaction"]
- R --> F
- M --> J["model_codec / json_store"]
- F --> T["event_adapter / EventJournal"]
- T --> N["Moonraker"]
- F --> G["Klippy 动作与停机"]
- R --> G
-```
+![模块架构](media/zh-CN/architecture-flow.svg)
 
 | 模块 | 职责 |
 |---|---|

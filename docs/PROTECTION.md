@@ -6,15 +6,7 @@ English | [简体中文](PROTECTION.zh-CN.md) · [Home](../README.md)
 
 These protections address unreliable monitoring and unsafe recovery state, not additional jam detectors. Hard force overload: [Jam detection](JAM_DETECTION.md).
 
-```mermaid
-flowchart TD
- A["250 ms watchdog"] --> B{"Enabled and live printing?"}
- B -->|yes| C{"Stream / baseline / fault or Z unsafe?"}
- C -->|yes| D["Generation-owned protection request"]
- D --> E{"Pause acknowledged?"}
- E -->|yes| F["Fault lockout; inspect"]
- E -->|no / deadline| G["Klippy shutdown request"]
-```
+![Independent watchdog and safety escalation](media/en/protection-flow.svg)
 
 Watchdog runs when enabled and actually printing; acknowledged pause exempt, explicit suppression only in MONITORING outside recovery. Live printing is not exempt merely because recovery macro runs. Detect stale stream 2 s, missing baseline after eligible E 3 s, unresolved Z ownership and pending-recheck bypass. Repeated invalid windows separately queue protection. If pause waits on mutex and printing continues, escalate at sensor_timeout_s; failed pause acknowledgement requests shutdown. Generation guards isolate stale callbacks. No hardware real-time stop guarantee.
 
