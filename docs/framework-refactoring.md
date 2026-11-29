@@ -1,4 +1,4 @@
-# Framework refactoring / 框架升级 (phases A1–A2)
+# Framework refactoring / 框架升级 (phases A1–F)
 
 Baseline: PR #6 at `1437f0899b807af7c87bdb235d2a369d5d3e3acc`. Stacked draft only; no deployment or new features.
 
@@ -10,8 +10,10 @@ Baseline: PR #6 at `1437f0899b807af7c87bdb235d2a369d5d3e3acc`. Stacked draft onl
 
 A2: pure band_detection scores read-only references, confirmation owns the consecutive-window state, detection_pipeline coordinates the existing sample update and scoring order, and detection_policy remains a compatibility facade. No new algorithm, context gate, threshold, model format or runtime command. Legacy confirmation fields forward to one state per history or jam stream. Restored-reference validation is still coordinated in the pipeline.
 
-Remaining: model snapshots/lifecycle, protection controller, incident ownership, diagnostic and recovery execution transactions. Do not mix feature development with this refactor. Run existing pytest and ty checks; hardware validation is separate.
+B–F extraction: protection_controller owns watchdog, pause escalation, hard-force evaluation and window-quality path; fault_controller owns job reset, trip, pause acknowledgement and hooks; diagnostic_controller owns the free-air sequence; recovery_controller owns manual/automatic recovery, Z cleanup and verification; model_lifecycle owns checkpoint orchestration; model_codec validates detached schema-1 snapshots; event_adapter owns best-effort event publication. IncidentContext separates local generation from the legacy event anchor. Public event_id/incident_id relation remains unchanged. Controllers are explicit typed host functions, not fully independent instances; the host still owns configuration and several shared runtime fields, with compatibility forwarding methods to preserve callback and test behavior. Narrow capability interfaces, complete ownership audit and behavior-differential/fault injection remain for G/H. Do not mix feature development with this refactor. Run existing pytest and ty checks; hardware validation is separate.
 
 本阶段仅进行框架提取：独立信号处理、校准模块、模型组合替代继承、学习准入与样本写入接口、工况数据接口。严格保留原有计算顺序及参数，首层、加减速和转角等尚未采集的信息保留为空，不新增学习规则或控制功能。后续拆分检测协调、持久化、安全保护及诊断恢复执行；不直接合并部署。CI 与实机验证尚待完成。
 
 A2：拆分只读评分模块、连续窗口确认状态与旧算法协调器，保留旧导入接口、速度分组更新后 HIGH 评分的顺序、恢复模型校验和短线段过滤语义。无新增检测、学习或补偿功能。
+
+B–F：提取保护、故障生命周期、浮空诊断、恢复及 Z 事务、模型生命周期与事件发布执行模块；模型快照校验不再依赖检测对象。独立故障上下文与旧事件关联锚点分开，公开事件协议不变。为保持原有时序，控制器仍经类型化宿主访问共享状态，入口保留兼容委托；后续 G/H 进行能力接口、状态所有权审查、行为差分和故障注入。无功能新增。

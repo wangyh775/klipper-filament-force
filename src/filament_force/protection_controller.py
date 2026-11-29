@@ -1,0 +1,206 @@
+"""Klippy-side protection execution; independent of statistical scoring.
+Host is the legacy Klippy adapter; no direct dependency on another controller.
+"""
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any, cast
+from .free_air import FreeAirDiagnostic
+from .recovery import RecoveryState
+from .band_detection import TripKind
+from .signal_core import Sample, WindowLevel
+from .runtime_contract import ff_line as _ff_line
+
+if TYPE_CHECKING:
+    from .filament_force import FilamentForce
+    from klippy.configfile import ConfigWrapper
+    from klippy.gcode import GCodeCommand
+
+
+def _unlock_baseline(self: FilamentForce) -> None:
+    """Drop the locked tare so the next 0.15s of samples re-lock.
+
+    Tool pickup changes seat preload. Scoring |F-ref| against the
+    previous tool's tare looks like a jam.
+    """
+    self._force_ref = 0.0
+    self._force_ref_locked = False
+    self._baseline.reset()
+    self._baseline_wait_since = None
+    self._last_force_sample_time = None
+    self._invalid_windows = 0
+    self._window_quality = "unknown"
+    self._seen_forward_e = False
+    self._idle_confirmed = False
+    self._jam_above_since = None
+    self._live_e_speed = 0.0
+    self._live_e_at = None
+
+
+def _protection_watchdog(self: FilamentForce, eventtime: float) -> float:
+    # Independent of E-window completion and the sample callback.
+    next_time = eventtime + 0.25
+    if not self.enabled or not self.actions.is_printing():
+        self._watchdog_started = None
+        return next_time
+    # Live printing must not be exempt merely because a recovery macro
+    # is still running. Explicit toolchange suppression is retained only
+    # outside a fault/recovery transaction.
+    if self.suppress and self._recovery.state is RecoveryState.MONITORING:
+        self._watchdog_started = None
+        return next_time
+    if self._jam_action_paused():
+        self._watchdog_started = None
+        return next_time
+    if self._watchdog_started is None:
+        self._watchdog_started = eventtime
+    reason = ""
+    if self._z_ownership.cleanup_pending:
+        reason = "unresolved previous Z compensation"
+    elif self.actions.pending_recheck:
+        reason = "unacknowledged fault pause or bypassed resume"
+    elif self._sample_health.stale(eventtime, self._watchdog_started, self.sensor_timeout_s):
+        reason = "load cell stream stale"
+    elif (not self._force_ref_locked and self._baseline_wait_since is not None
+          and eventtime - self._baseline_wait_since >= self.baseline_timeout_s):
+        reason = "force baseline unavailable"
+    if reason and not self._protection_queued:
+        self._protection_queued = True
+        self._protection_queued_at = eventtime
+        self._protection_escalated = False
+        generation = self._diag_generation
+        self.reactor.register_callback(
+            lambda _t: self._stop_unprotected(generation, reason))
+    elif (self._protection_queued and self._protection_queued_at is not None
+          and eventtime - self._protection_queued_at >= self.sensor_timeout_s
+          and not self._protection_escalated):
+        # PAUSE may be waiting for the G-code mutex held by RESUME.
+        # Escalate without acquiring that mutex if printing continues.
+        self._protection_escalated = True
+        cast(Any, self.printer).invoke_shutdown(
+            "filament_force: protection pause deadline exceeded")
+    return next_time
+
+
+def _stop_unprotected(self: FilamentForce, generation: int, reason: str) -> None:
+    try:
+        with self.gcode.get_mutex():
+            if (generation != self._diag_generation or not self.actions.is_printing()
+                    or self._jam_action_paused() or not self.enabled
+                    or (self.suppress and self._recovery.state is RecoveryState.MONITORING)):
+                return
+            self._protection_fault = reason
+            self._diag_generation += 1
+            self._incident_recoverable = False
+            # A sensor fault outside recovery starts its own incident.
+            if reason in ("load cell stream stale", "force baseline unavailable", "force window quality invalid"):
+                if self._recovery.state is RecoveryState.MONITORING:
+                    self._incident_state.begin()
+                    self._incident_id = None
+                    self._incident_filename = ""
+                if getattr(self, "event_enabled", False):
+                    try:
+                        stats = self.printer.lookup_object("print_stats", None)
+                        filename = stats.get_status(self.reactor.monotonic()).get("filename", "") if stats is not None else ""
+                        self._incident_filename = str(filename or "")
+                        event = self._publish_event(
+                            "sensor_fault", reason=reason, source="watchdog",
+                            tool=self.active_tool, filename=self._incident_filename,
+                            sensor=self.sensor_name,
+                            sensor_last_sample_age_s=self._sample_health.age(self.reactor.monotonic()),
+                            baseline_locked=self._force_ref_locked,
+                            window=self._event_journal.trace(
+                                self._force_ref if self._force_ref_locked else None))
+                        if event is not None and self._incident_id is None:
+                            self._incident_id = str(event["event_id"])
+                    except Exception:
+                        logging.exception("filament_force sensor fault telemetry failed")
+            self._fail_recovery(reason)
+            self._window.reset()
+            self.actions.set_pending(tool=self.active_tool,
+                                     target=self.actions.extruder_target(), reason="protection")
+            self.gcode.respond_info("filament_force protection: " + reason)
+            self._ensure_fault_pause(reason)
+    finally:
+        self._protection_queued = False
+        self._protection_queued_at = None
+
+
+def _queue_diagnostic_shutdown(self: FilamentForce, diagnostic: FreeAirDiagnostic) -> None:
+    # A host shutdown request is stronger than PAUSE, but is not a
+    # guaranteed instantaneous MCU/drive interlock.
+    if not self.diagnostic_shutdown_on_limit or self._diagnostic_stop_queued:
+        return
+    self._diagnostic_stop_queued = True
+    generation = self._diag_generation
+    def stop(_eventtime: float) -> None:
+        try:
+            if generation == self._diag_generation and diagnostic.limit_hit:
+                cast(Any, self.printer).invoke_shutdown(
+                    "filament_force: diagnostic force limit exceeded")
+        finally:
+            self._diagnostic_stop_queued = False
+    self.reactor.register_callback(stop)
+
+
+def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
+    oh_shit_ok = (
+        self._force_ref_locked
+        and self._seen_forward_e
+        and not self.actions.pending_recheck
+    )
+    if oh_shit_ok and abs(sample.force - self._force_ref) >= self.oh_shit_force:
+        if self._jam_above_since is None:
+            self._jam_above_since = sample.timestamp
+        elif sample.timestamp - self._jam_above_since >= self.jam_dwell_s:
+            if not self._spike.active:
+                raw = abs(sample.force - self._force_ref)
+                logging.info(
+                    _ff_line(
+                        "trip",
+                        {
+                            "kind": TripKind.JAM.value,
+                            "tool": self.active_tool,
+                            "bin": self._last_bin,
+                            "raw_g": f"{raw:.1f}",
+                            "mean_g": "-",
+                            "z": "-",
+                            "reason": "oh_shit_force",
+                        },
+                    )
+                )
+                self.reactor.register_callback(
+                    lambda et, raw=raw, gen=self._diag_generation: self._trip(
+                        TripKind.JAM, f"{raw:.0f}g", source="hard",
+                        force_g=raw, expected_generation=gen,
+                    )
+                )
+            self._jam_above_since = None
+    else:
+        self._jam_above_since = None
+
+
+def qualify_window(self: FilamentForce, completed: WindowLevel, eventtime: float) -> bool:
+    quality = completed.qualified(min_samples=self.window_min_samples,
+                                 max_gap_s=self.window_max_sample_gap_s,
+                                 edge_allowance_s=self.poll_interval + self.sample_max_age_s)
+    self._window_quality = "valid" if quality else "invalid"
+    if not quality:
+        self._invalid_windows += 1
+        self._book_for(self.active_tool).clear_streaks()
+        self._recovery.clear_evidence()
+        self._reset_stability()
+        key = self.active_tool if self.active_tool >= 0 else -1
+        for pending in self._restored_bins:
+            if pending[0] == key:
+                self._restored_bins[pending] = 0
+        if self._invalid_windows >= self.confirm_windows and not self._protection_queued:
+            self._protection_queued = True
+            self._protection_queued_at = eventtime
+            self._protection_escalated = False
+            generation = self._diag_generation
+            self.reactor.register_callback(lambda _t: self._stop_unprotected(
+                generation, "force window quality invalid"))
+        return False
+    self._invalid_windows = 0
+    return True
