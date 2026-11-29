@@ -49,6 +49,7 @@ from .events import EventJournal
 from .protection import SampleHealth, StableBaseline
 from .tare import TareCapture
 from . import tare_controller
+from .continuous_diagnostic import ContinuousEvidence
 from .strategies import (StatisticalConfig, SpeedBinModelSource,
                          StatisticalForceStrategy, AbsoluteForceConfig, AbsoluteForceStrategy)
 
@@ -277,6 +278,11 @@ class FilamentForce:
         self.diagnostic_max_sample_gap_s = config.getfloat("diagnostic_max_sample_gap_s", 0.05, above=0.0)
         # diagnostic_pulse_mm is a minimum length; actual pulses also cover
         # at least 0.5s at the selected speed (maximum 3 mm).
+        self.diagnostic_healthy_windows = config.getint("diagnostic_healthy_windows", 3, minval=1)
+        self.diagnostic_max_extrusion = config.getfloat("diagnostic_max_extrusion", 30.0, above=0.0, maxval=100.0)
+        self.diagnostic_timeout = config.getfloat("diagnostic_timeout", 60.0, above=0.0, maxval=180.0)
+        self.diagnostic_max_pending_mm = config.getfloat("diagnostic_max_pending_mm", 0.5, above=0.0, maxval=1.0)
+        self._continuous_diag: ContinuousEvidence | None = None
         self._diag = FreeAirDiagnostic()
         self._diag_attempted = False
         self._diag_trip_source = ""
@@ -317,7 +323,7 @@ class FilamentForce:
         self._protection_fault = ""
         self._diagnostic_stop_queued = False
         self._diagnostic_stop_generation: int | None = None
-        self.diagnostic_shutdown_on_limit = config.getboolean("diagnostic_shutdown_on_limit", True)
+        self.diagnostic_shutdown_on_limit = config.getboolean("diagnostic_shutdown_on_limit", False)
         self._resume_capture: FreeAirDiagnostic | None = None
         self.min_delta_g: float = config.getfloat("min_delta_g", 15.0, above=0.0)
         self.high_sigma: float = config.getfloat("high_sigma", 4.0, above=0.0)
@@ -689,6 +695,19 @@ class FilamentForce:
                 capture.note(sample)
             if capture.limit_hit:
                 self._queue_diagnostic_shutdown(capture)
+            return True
+        continuous = getattr(self, "_continuous_diag", None)
+        if continuous is not None:
+            for sample in fresh:
+                try:
+                    if self._extruder is None:
+                        continuous.invalidate()
+                        break
+                    continuous.note(sample, float(self._extruder.find_past_position(sample.timestamp)))
+                except Exception:
+                    continuous.invalidate()
+                    logging.exception("filament_force continuous diagnostic evidence failed")
+                    break
             return True
         if self._diag.active:
             for sample in samples:

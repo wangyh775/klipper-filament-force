@@ -110,7 +110,8 @@ def _qualify_resume_baseline(self: FilamentForce, generation: int) -> float:
     e_start = self._extruder_pos(now)
     start = clock(now)
     capture = FreeAirDiagnostic(max_sample_gap_s=self.diagnostic_max_sample_gap_s)
-    capture.begin(min(self.diagnostic_limit, self.oh_shit_force))
+    capture.begin(min(self.diagnostic_limit if self.diagnostic_limit > 0 else self.oh_shit_force,
+                      self.oh_shit_force))
     capture.reference = reference
     capture.capture(start)
     self._resume_capture = capture
@@ -129,7 +130,8 @@ def _qualify_resume_baseline(self: FilamentForce, generation: int) -> float:
         baseline = capture.reference
         if baseline is None or abs(baseline - reference) > self.baseline_max_span_g:
             raise RuntimeError("pre-resume baseline differs from diagnosis")
-        return baseline
+        # Continuous diagnosis inherits a job tare; validate, never re-tare.
+        return reference if hasattr(self, "_continuous_diag") else baseline
     finally:
         self._resume_capture = None
 

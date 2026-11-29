@@ -266,6 +266,9 @@ def _handle_trip(
     self.last_trip = kind
     self._diag_attempted = False
     self._diag = FreeAirDiagnostic(max_sample_gap_s=self.diagnostic_max_sample_gap_s)
+    # Freeze the incident reference before the pause/park macros move anything.
+    if getattr(self, "_force_ref_locked", False):
+        self._diag.reference = self._force_ref
     self._diag_trip_source = source
     self._diag_first_layer = False
     if kind is TripKind.JAM:
