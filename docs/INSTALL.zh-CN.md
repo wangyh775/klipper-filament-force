@@ -36,4 +36,4 @@ post_update_script: install.sh
 
 回滚时停止打印，禁用 include、恢复旧 CFG/模型备份，或切回已验证提交重跑安装器并重启。不要混用不兼容模型。
 
-可选独立 Moonraker 通知需要单独安装组件并配置 [filament_force_events]，详见 [events](events.zh-CN.md).
+可选独立 Moonraker 通知需要单独安装组件并配置 [filament_force_events]，详见 [events](EVENTS.zh-CN.md).

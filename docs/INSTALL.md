@@ -36,4 +36,4 @@ post_update_script: install.sh
 
 For rollback stop printing, disable the include, restore the previous CFG and model backup, or check out a known working commit and rerun installer; restart. Do not downgrade with an incompatible model file.
 
-Optional named Moonraker notifications require separately installing the component and configuring [filament_force_events]; see [events](events.md).
+Optional named Moonraker notifications require separately installing the component and configuring [filament_force_events]; see [events](EVENTS.md).

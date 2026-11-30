@@ -1,6 +1,6 @@
 # 公开事件协议（schema 1）
 
-[English](events.md) | [简体中文](events.zh-CN.md)
+[English](EVENTS.md) | [简体中文](EVENTS.zh-CN.md)
 
 Filament Force 是独立 Klippy Extra。本地检测、暂停、恢复及事件生产不依赖 Moonraker 或任何事件消费方。提供 Klippy 内部事件、Moonraker 标准对象状态队列以及可选的独立 Moonraker 通知。可选组件只订阅和广播，不执行打印机指令、不路由到外部服务、不需要额外常驻进程。
 
@@ -120,7 +120,7 @@ event_max_points: 512
 
 需要在目标打印机验证 Klipper/Moonraker API 集成及实际广播延迟。自动测试模拟 Moonraker 组件 API，不涉及实机运动。
 
-暂停恢复事件含 pause_id、pause_owner、pause_reason、pause_incident_id、pause_phase、pause_requested、pause_acknowledged、resume_acknowledged、resume_mode、print_state；原生 PAUSE/RESUME 状态保持不变，详见 [独立暂停恢复](pause-resume.md)。
+暂停恢复事件含 pause_id、pause_owner、pause_reason、pause_incident_id、pause_phase、pause_requested、pause_acknowledged、resume_acknowledged、resume_mode、print_state；原生 PAUSE/RESUME 状态保持不变，详见 [独立暂停恢复](RECOVERY.zh-CN.md)。
 
 
 ![故障前受力轨迹示意，非实测](media/zh-CN/11-trace.svg)
@@ -155,3 +155,8 @@ event_max_points: 512
 快照在主机故障回调生成，并非精确截止物理触发采样，可能包含触发后样本。统计窗口独立保留最近 32 条，不保证与 30 秒轨迹重合。不可直接相减主机与 MCU 时钟。原生事件监听者不得阻塞、联网、写盘或控制运动；外部消费端投递独立。FAILED 可能不发送 recovery_failed。
 
 [完整模拟 JSON](examples/jam-event.json) 用于接口联调（不产生实际故障，非实测数据）。
+
+
+## 保护及状态转换可靠性
+
+断流、无基准或连续无效窗发 sensor_fault。字段含 reason、source=watchdog、sensor、tool、sensor_last_sample_age_s、baseline_locked、有限 window。独立故障新建关联，恢复中保留关联。recovery_failed 含 previous_state，统一失败入口进入 FAILED 或原因变化发出，相同转换去重。两事件含义独立。事件输入、返回及查询深复制，监听异常不阻塞本地暂停。停机遥测尽力发送。不依赖外部 Monitor/Hermes。

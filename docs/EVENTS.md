@@ -1,6 +1,6 @@
 # Public event protocol (schema 1)
 
-[English](events.md) | [简体中文](events.zh-CN.md)
+[English](EVENTS.md) | [简体中文](EVENTS.zh-CN.md)
 
 Filament Force is a standalone Klippy extra. Event production, local pause and recovery do not depend on Moonraker or any event consumer. Three interfaces are available: native Klippy events, the standard Moonraker object status journal, and optional named Moonraker notifications. The optional component only subscribes and broadcasts; it does not execute printer commands, route messages to external services or require an external process.
 
@@ -120,7 +120,7 @@ The component broadcasts the retained initial snapshot and subsequent journal up
 
 Klipper/Moonraker API integration and actual broadcast latency require testing on the target printer. The supplied automated tests simulate Moonraker's component API; no physical printer motion is involved.
 
-Pause/resume events include pause_id, pause_owner, pause_reason, pause_incident_id, pause_phase, pause_requested, pause_acknowledged, resume_acknowledged, resume_mode and print_state. Native PAUSE/RESUME states are unchanged; see [independent pause/resume](pause-resume.md).
+Pause/resume events include pause_id, pause_owner, pause_reason, pause_incident_id, pause_phase, pause_requested, pause_acknowledged, resume_acknowledged, resume_mode and print_state. Native PAUSE/RESUME states are unchanged; see [independent pause/resume](RECOVERY.md).
 
 
 ![Synthetic pre-trip trace; not measured data](media/en/11-trace.svg)
@@ -152,6 +152,11 @@ Pause/resume events include pause_id, pause_owner, pause_reason, pause_incident_
 | attempts | integer | Consecutive recovery attempts |
 | before_z_score, after_z_score, improvement | number/null | Normalized metrics, may be null or outside 0–1 |
 
-Snapshot is generated in the host fault callback, not at the precise sensor threshold timestamp; it can include samples later than the triggering sample. Window summaries have a separate 32-entry retention, not necessarily the same 30 s. Do not correlate host and MCU clocks by subtraction. Observers must be nonblocking; no network, disk or actuation in native event listeners. External consumer delivery is separate. A FAILED state may occur without recovery_failed.
+Snapshot is generated in the host fault callback, not at the precise sensor threshold timestamp; it can include samples later than the triggering sample. Window summaries have a separate 32-entry retention, not necessarily the same 30 s. Do not correlate host and MCU clocks by subtraction. Observers must be nonblocking; no network, disk or actuation in native event listeners. External consumer delivery is separate. Inspect live status as well; event delivery is best effort.
 
 [Complete synthetic fixture](examples/jam-event.json) for integration testing (no physical fault or actual recorded data).
+
+
+## Protection and transition reliability
+
+sensor_fault is emitted for stale stream, missing baseline or repeated invalid windows. Fields include reason, source=watchdog, sensor, tool, sensor_last_sample_age_s, baseline_locked, bounded window. A standalone fault starts its own incident; during recovery retain linkage. recovery_failed includes previous_state and is emitted entering FAILED or on changed reason through the failure helper; identical transitions are deduplicated. A sensor_fault and recovery_failed describe separate facts. Event input, returned event and status are deep copied; observer exceptions never gate local pause. Shutdown telemetry is best effort. No dependency on external Monitor/Hermes.
