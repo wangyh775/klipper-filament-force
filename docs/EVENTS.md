@@ -28,6 +28,7 @@ Connect to the standard /websocket endpoint (normally port 7125), authenticate a
 | `filament_force:jam_detected` | `notify_filament_force_jam_detected` | Suspected jam |
 | `filament_force:runout_detected` | `notify_filament_force_runout_detected` | Low force / feed fault |
 | `filament_force:diagnosis_result` | `notify_filament_force_diagnosis_result` | Free-air diagnosis result |
+| `filament_force:diagnosis_force_limit` | `notify_filament_force_diagnosis_force_limit` | Diagnostic absolute-force trip; remains paused |
 | `filament_force:jam_confirmed` | `notify_filament_force_jam_confirmed` | Repeated high resistance |
 | `filament_force:z_adjusted` | `notify_filament_force_z_adjusted` | Applied Z correction |
 | `filament_force:recovery_started` | `notify_filament_force_recovery_started` | Resume acknowledged |
@@ -39,7 +40,7 @@ Connect to the standard /websocket endpoint (normally port 7125), authenticate a
 
 ## Example: jam notification
 
-Synthetic example, not real printer measurements. Both jam_detected and jam_confirmed carry the original incident force window (the latter has window_event_id and diagnosis pulse statistics; window is null if the original snapshot is no longer available).
+Synthetic example, not real printer measurements. Both jam_detected and jam_confirmed carry the original incident force window (the latter has window_event_id and diagnostic window statistics; window is null if the original snapshot is no longer available).
 
 ```json
 {
@@ -160,7 +161,7 @@ Pause/resume events include pause_id, pause_owner, pause_reason, pause_incident_
 | window.windows | array of objects | Recent window summaries: host_monotonic_s, duration_s, e_speed_mm_s, force_g, bin, short_bead; scoring fields mean_g, stdev_g, z_score, anomaly, learned may be absent |
 | result, reason | string | Diagnosis result or covered failure reason |
 | diagnostic_speed_mm_s, extruded_mm | number | Diagnostic command speed and commanded E total |
-| pulse_means_g, pulse_peaks_g | array of numbers | Recorded valid pulse statistics |
+| pulse_means_g, pulse_peaks_g | array of numbers | Legacy field names; valid continuous distance-window statistics |
 | reference_compatible | boolean | Reference/speed gate, not full recovery eligibility |
 | step_mm, total_mm | number | Applied offset increments, mm |
 | attempts | integer | Consecutive recovery attempts |
@@ -170,6 +171,13 @@ Snapshot is generated in the host fault callback, not at the precise sensor thre
 
 [Complete synthetic fixture](examples/jam-event.json) for integration testing (no physical fault or actual recorded data).
 
+## Continuous diagnostic events
+
+The first force trip emits diagnosis_force_limit once, carrying force_g,
+force_limit_g, extruded_mm, commanded_extrusion_mm, diagnostic_window,
+action=remain_paused and immediate_cancel_supported=false. The terminal
+diagnosis_result includes window means/peaks and a bounded trace. Legacy
+pulse_* fields remain aliases. This is not confirmation of motion cancellation.
 
 ## Protection and transition reliability
 

@@ -353,7 +353,7 @@ def moonraker() -> dict[str, Any]:
     assert len(sends)==4
     assert sends[0][1]["window"]==window
     assert sends[1][1]["incident_id"]==first["event_id"]
-    assert len(KINDS)==11
+    assert len(KINDS) in (11, 12)
     return {"kinds":list(KINDS),"registrations":[list(c.args) for c in server.register_notification.call_args_list],
             "subscriptions":[list(c.args) for c in api.subscribe_objects.call_args_list],
             "sends":sends}

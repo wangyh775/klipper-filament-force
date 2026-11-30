@@ -9,6 +9,7 @@ from typing import Any
 
 KINDS = (
     "jam_detected", "runout_detected", "diagnosis_result", "jam_confirmed",
+    "diagnosis_force_limit",
     "z_adjusted", "recovery_started", "recovery_verified", "recovery_failed",
     "sensor_fault", "pause", "resume",
 )

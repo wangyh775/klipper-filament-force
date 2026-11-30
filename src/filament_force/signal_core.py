@@ -307,17 +307,18 @@ class EWindowAccumulator:
             self.e_speed_weight += de
         if self.e_accum < self.detection_length:
             return None
+        window = self.window_level()
+        self.reset()
+        return window
+
+    def window_level(self) -> WindowLevel | None:
+        """Read accumulated evidence without closing the current distance window."""
         if self.level_n <= 0:
-            self.reset()
             return None
-        raw = self.mean_level
-        mean_spd = self.mean_e_speed
-        span = self.t_win
-        count, gap = self.level_n, self.max_sample_gap_s
         first, last = self.first_sample_time, self.last_sample_time
         sample_span = max(0.0, last - first) if first is not None and last is not None else 0.0
-        self.reset()
         return WindowLevel(
-            level=raw, e_speed=mean_spd, t_win=span,
-            sample_count=count, max_sample_gap_s=gap, sample_span_s=sample_span,
+            level=self.mean_level, e_speed=self.mean_e_speed, t_win=self.t_win,
+            sample_count=self.level_n, max_sample_gap_s=self.max_sample_gap_s,
+            sample_span_s=sample_span,
         )

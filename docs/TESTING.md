@@ -12,7 +12,7 @@ uv run pytest
 uv run ty check src tests
 ```
 
-Existing tests cover pure force windows, restored references, model persistence, free-air pulses, action registration, pause acknowledgement, recovery helpers and event journal. Passing unit tests is not proof of real motion safety. No full live printer-to-Hermes acceptance claimed.
+Existing tests cover pure force windows, restored references, model persistence, bounded free-air extrusion, action registration, pause acknowledgement, recovery helpers and event journal. Passing unit tests is not proof of real motion safety. No full live printer-to-Hermes acceptance claimed.
 
 ## Hardware acceptance (record actual measurements)
 
@@ -20,7 +20,7 @@ Existing tests cover pure force windows, restored references, model persistence,
 |---|---|
 | Baseline and healthy printing | No false trips under representative speed/PA/temperature; validated models |
 | Statistical / hard detection | Both pause; capture source and trace without exceeding hardware limits (use safe simulated input where possible) |
-| Manual diagnosis | Verified park, safe cap, correct nominal E speed and pulse length; low/mixed/limit stays paused |
+| Manual diagnosis | Verified park, safe cap, correct E speed and qualified distance; low/mixed/limit stays paused |
 | Non-first recovery | Normal diagnosis; correct resume path; healthy windows and bounded retry |
 | First-layer correction | Positive gap confirmed physically; PAUSE_STATE restoration, cumulative limit and cleanup |
 | Failure/cancel/restart | No stale callback or unintended resume; check owned offset |

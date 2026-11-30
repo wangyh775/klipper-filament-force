@@ -49,6 +49,13 @@ def probe(src: Path, case: str) -> Any:
 def test_pinned_baseline_replay(baseline_src: Path, case: str) -> None:
     before=probe(baseline_src,case)
     after=probe(ROOT/"src",case)
+    if case == "moonraker":
+        # E adds one notification. Assert the additive change explicitly,
+        # then compare all legacy registrations, sends and subscriptions.
+        assert set(after["kinds"]) - set(before["kinds"]) == {"diagnosis_force_limit"}
+        after["kinds"].remove("diagnosis_force_limit")
+        after["registrations"].remove(["filament_force_events:diagnosis_force_limit",
+                                       "filament_force_diagnosis_force_limit"])
     # For long traces, compare per-step state so failures identify the window.
     if isinstance(before,dict) and isinstance(before.get("records"),list):
         assert len(before["records"])==len(after["records"])

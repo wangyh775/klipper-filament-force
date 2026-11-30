@@ -41,15 +41,15 @@ Independent protection spans layers: stale samples, missing baseline, repeated i
 
 Repeated lettered destinations identify the same logical entry; implementation call details, not fault branches, are omitted.
 
-**Monitoring (A).** Load stored references at startup, arm with the print job, and lock a stable idle baseline. The hard path observes raw baseline deviation; the statistical path extracts features from eligible E-distance windows, validates restored references, gates learning and scores HIGH/LOW. Without confirmed evidence, monitoring continues; only eligible admitted windows train. Unlearned, short, invalid and verification windows must not all be treated as healthy.
+**Monitoring (A).** Load stored references at startup, lock the qualified hot tare in PRINT_START, and arm with the print job. The hard path observes raw baseline deviation; the statistical path extracts features from eligible E-distance windows, validates restored references, gates learning and scores HIGH/LOW. Without confirmed evidence, monitoring continues; only eligible admitted windows train. Unlearned, short, invalid and verification windows must not all be treated as healthy.
 
 **Initial jam handling (B).** Absolute-force and statistical HIGH trips share the JAM entry. Persistent restored-reference mismatch can also enter conservatively, without automatic recovery eligibility. Record incident context and optional force telemetry, request a module-owned fault pause and acknowledge actual paused state. Only then execute preparation, drain the queue and remain paused. The default preparation hook neither moves nor grants clearance. If diagnosis is disabled, not authorized or not ready, remain paused.
 
-**Secondary diagnosis.** With verified free-air clearance, the same tool, extrusion-ready original temperature context and a positive qualified force cap, execute bounded extrusion pulses. Repeated high resistance invokes the confirmed-jam action and remains paused; compatible force proceeds to recovery eligibility. LOW, mixed, invalid-reference and insufficient-sample results do not authorize automatic resume. A force-limit hit stops subsequent pulses and requests host shutdown by default.
+**Secondary diagnosis.** After verified free-air clearance, same-tool temperature checks and distance preflight, execute a single bounded native G1 E move. The diagnostic detector shares the job tare, frozen model and printing rules. High resistance invokes the confirmed-jam action. Low, mixed or incomplete evidence keeps the job paused. A diagnostic force trip publishes `diagnosis_force_limit` and the job remains paused after the planned motion drains.
 
 **Runout and protection (C).** Statistical LOW uses the separate runout action and fault pause, not automatic JAM diagnosis/recovery. Independent protection handles sensor and unsafe recovery states and can escalate to shutdown. A manual module pause does not fabricate JAM. After resolving the cause, supervised recovery uses the owned-fault interface; native pause uses native resume.
 
-**Bounded recovery (D).** Automatic recovery requires an explicit request, enabled option, reference-compatible diagnosis, eligible source, owned pause, same tool/temperature, known layer, qualified resume hook and budget. Layer 1 requires additional correction gates; disabled first-layer correction is not a fallback to ordinary recovery. Later layers do not change Z. After preparation qualify a fresh idle baseline, stage any first-layer coordinate transaction, execute and acknowledge resume, and check the actual Z origin before committing.
+**Online correction and bounded recovery (D).** If enabled, the first configured layers can apply bounded Z corrections during printing. The detector evaluates fresh evidence after each verified offset. A paused early-layer incident requires supervised manual recovery. Later layers can use opt-in automatic recovery after compatible diagnosis, an owned pause, a qualified resume hook, a stationary check against the job tare and available retry budget.
 
 **Verification and exits.** Automatic recovery uses a dedicated verification state with learning frozen and trusted references. Consecutive healthy windows return to monitoring. Only eligible HIGH with remaining budget and required improvement can trigger a fresh jam pause and diagnosis. LOW, timeout, lack of trusted evidence until timeout, failed actions or refused retries hold or restore the fault pause. Manual resume acknowledgement returns directly to supervised monitoring, not the automatic verification state. Shutdown, cancel or job completion ends the job; no automatic cross-restart resume.
 
@@ -64,7 +64,7 @@ Repeated lettered destinations identify the same logical entry; implementation c
 | Persistent high free-air resistance | Confirmed-jam action; remain paused | No |
 | Compatible free-air force | Wait for recovery eligibility | Conditional, not proof of flow |
 | Low / inconclusive diagnosis | Remain paused, manual investigation | No |
-| Diagnostic force limit | Stop further pulses; default shutdown request | No |
+| Diagnostic force limit | Publish force-limit event and remain paused after motion drains | No |
 | Failed automatic verification | Retry only for eligible HIGH, otherwise pause | Bounded |
 | Repaired fault and manual recovery request | Owned pause, safety gates and acknowledgement | Manual path |
 
@@ -79,7 +79,7 @@ Force anomalies infer resistance/feed loss rather than directly measure nozzle g
 | Monitoring | Arm/disarm with job; eligible detection and learning |
 | Preparing | Request fault pause; acknowledge before preparation |
 | Waiting for diagnosis | Remain paused awaiting optional clearance |
-| Diagnosing | Bounded pulses and classification; no print-model training |
+| Diagnosing | Single bounded native extrusion with the frozen model |
 | Confirmed high resistance | Confirmed-jam action; wait for repair |
 | Waiting for recovery | Compatible diagnosis; await eligible recovery |
 | Resuming | Automatic or manual action and actual acknowledgement |
@@ -105,7 +105,7 @@ See [user guide](USER_GUIDE.md), [recovery](RECOVERY.md) and [events](EVENTS.md)
 - Separate stream-health protection and anomaly scoring; hard detection does not need a statistical reference.
 - Per-tool speed-bin/global histories and restart validation; do not overwrite pending references with anomalous evidence.
 - Owned and acknowledged fault actions with generation guards; ordinary pauses remain independent.
-- Bounded automatic recovery, timeout, fixed-step first-layer correction and coordinate transaction; unresolved restart ledger requires human reconciliation.
+- Automatic recovery uses bounded retries and a verification deadline. Online Z correction uses a persistent offset ledger. Unresolved records require manual reconciliation.
 - Local protection is independent of Moonraker, Monitor and other consumers. Host pause/shutdown requests are not hardware interlocks.
 - No continuous mechanical rebound detector, multivariate acceleration/temperature force model, direct flow observation or cross-restart fault resume is implemented. Schematic figures and synthetic tests do not establish hardware performance.
 

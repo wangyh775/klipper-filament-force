@@ -33,7 +33,9 @@ from typing import TYPE_CHECKING, Any, cast
 from . import signal_core as force_signal, force_model, detection_policy
 from .signal_core import is_short_bead, oh_shit_from_jam_peak
 from .calibration import SpikeCheck as SpikeCheck, OhShitCal as OhShitCal, allow_cold_extrude as allow_cold_extrude
-from .context import OperatingContext
+from .context import LayerTimeline, OperatingContext
+from .online_z import PendingCorrection, QueuedTrip, TripObservation, queue_trip
+from .z_strategy import Z_STRATEGIES
 from . import protection_controller, fault_controller, diagnostic_controller, recovery_controller, model_lifecycle, event_adapter
 from .runtime_contract import ff_line as _ff_line
 from .incident import IncidentContext
@@ -46,7 +48,14 @@ from .recovery import Recovery, RecoveryState
 from .z_ownership import ZOwnership
 from .pause_context import PauseContext
 from .events import EventJournal, event_manifest
-from .protection import SampleHealth, StableBaseline
+from .protection import SampleHealth
+from .tare import TareCapture
+from . import tare_controller
+from .section_config import (SectionConfig, diagnostic_overrides, primary_statistical,
+                             validate_shared_diagnostic)
+from .continuous_diagnostic import ContinuousEvidence
+from .strategies import (AbsoluteForceConfig, ConfiguredWindowStrategy, RUNTIME_STRATEGIES,
+                         make_absolute, make_speed_bin_source, make_statistical)
 
 if TYPE_CHECKING:
     from klippy.configfile import ConfigWrapper
@@ -133,6 +142,8 @@ class FilamentForce:
     _reset_stability = recovery_controller._reset_stability
     _note_stability = recovery_controller._note_stability
     cmd_FILAMENT_FORCE_RESUME = recovery_controller.cmd_FILAMENT_FORCE_RESUME
+    cmd_FILAMENT_FORCE_TARE = tare_controller.cmd_FILAMENT_FORCE_TARE
+    _sync_tare_job = tare_controller._sync_tare_job
     # protection_controller
     _unlock_baseline = protection_controller._unlock_baseline
     _protection_watchdog = protection_controller._protection_watchdog
@@ -211,6 +222,10 @@ class FilamentForce:
         self._incident_state.recoverable = value
 
     def __init__(self, config: ConfigWrapper) -> None:
+        scoped = SectionConfig(config)
+        self._force_limit_location = scoped.location("oh_shit_force")
+        diagnostic_stats, diagnostic_dwell = diagnostic_overrides(config)
+        config = cast("ConfigWrapper", scoped)
         self.printer: Printer = config.get_printer()
         self.reactor: SelectReactor = self.printer.get_reactor()
         self.gcode: GCodeDispatch = self.printer.lookup_object("gcode")
@@ -226,13 +241,26 @@ class FilamentForce:
 
         self._pause_context = PauseContext()
 
-        # Optional and bounded: statistical HIGH does not prove nozzle too close.
+        self.z_adjust_first_layers = config.getint("z_adjust_first_layers", 1, minval=1)
+        self.learn_from_layer = config.getint("learn_from_layer", 2, minval=1)
+        self.statistical_strategy = config.getchoice(
+            "statistical_strategy", {name: name for name in RUNTIME_STRATEGIES.windows},
+            "statistical_force")
+        self.z_adjust_statistical_strategy = config.getchoice(
+            "z_adjust_statistical_strategy", {name: name for name in Z_STRATEGIES}, "force_error")
+        self.z_adjust_force_slope_g_per_mm = config.getfloat(
+            "z_adjust_force_slope_g_per_mm", None, above=0.0)
+        self._layers = LayerTimeline()
+        self._queued_trip: QueuedTrip | None = None
+        self._online_z: PendingCorrection | None = None
+        self._online_z_after: float | None = None
+        self._online_z_healthy: int | None = None
         self.first_layer = FirstLayerZControl(
             enabled=config.getboolean("first_layer_z_enabled", False),
-            step_mm=config.getfloat("first_layer_z_step", 0.02, above=0.0, maxval=0.05),
+            step_mm=config.getfloat("first_layer_z_step", 0.05, above=0.0, maxval=0.05),
             max_adjustments=config.getint("first_layer_z_max_adjustments", 3, minval=1, maxval=10),
             cooldown_s=config.getfloat("first_layer_z_cooldown_s", 10.0, minval=0.0),
-            max_height_mm=config.getfloat("first_layer_z_max_height", 0.60, above=0.0),
+            max_height_mm=config.getfloat("first_layer_z_max_height", float("inf"), above=0.0),
             max_force_g=config.getfloat("first_layer_z_max_force", 2000.0, above=0.0),
         )
         self.diagnostic_enabled = config.getboolean("diagnostic_enabled", False)
@@ -245,7 +273,7 @@ class FilamentForce:
         self.recovery_verify_timeout = config.getfloat("recovery_verify_timeout", 60.0, above=0.0)
         self.first_layer_verify_windows = config.getint("first_layer_verify_windows", 2, minval=1)
         self.first_layer_min_improvement = config.getfloat("first_layer_min_improvement", 0.15, above=0.0, maxval=1.0)
-        self.first_layer_z_max_total = config.getfloat("first_layer_z_max_total", 0.06, above=0.0, maxval=0.2)
+        self.first_layer_z_max_total = config.getfloat("first_layer_z_max_total", 0.15, above=0.0, maxval=0.2)
         self._recovery = Recovery()
         self.auto_resume_reset_s = config.getfloat("auto_resume_reset_s", 60.0, above=0.0)
         self.event_enabled = config.getboolean("event_enabled", True)
@@ -272,6 +300,12 @@ class FilamentForce:
         self.diagnostic_max_sample_gap_s = config.getfloat("diagnostic_max_sample_gap_s", 0.05, above=0.0)
         # diagnostic_pulse_mm is a minimum length; actual pulses also cover
         # at least 0.5s at the selected speed (maximum 3 mm).
+        self.diagnostic_healthy_windows = config.getint("diagnostic_healthy_windows", 3, minval=1)
+        self.diagnostic_max_extrusion = config.getfloat("diagnostic_max_extrusion", 0.0, minval=0.0, maxval=100.0)
+        self.diagnostic_timeout = config.getfloat("diagnostic_timeout", 60.0, above=0.0, maxval=180.0)
+        # Accept old draft CFG keys without claiming native G1 cancellation.
+        config.getfloat("diagnostic_max_pending_mm", 0.5, above=0.0, maxval=1.0)
+        self._continuous_diag: ContinuousEvidence | None = None
         self._diag = FreeAirDiagnostic()
         self._diag_attempted = False
         self._diag_trip_source = ""
@@ -288,7 +322,7 @@ class FilamentForce:
         self.rolling_window: float = config.getfloat("rolling_window", 0.05, above=0.0)
         self.baseline_time: float = config.getfloat("baseline_time", 0.15, above=0.0)
         self.baseline_max_span_g = config.getfloat("baseline_max_span_g", 100.0, above=0.0)
-        self.baseline_timeout_s = config.getfloat("baseline_timeout_s", 3.0, above=0.0)
+        config.getfloat("baseline_timeout_s", 3.0, above=0.0)  # legacy CFG
         self.sensor_timeout_s = config.getfloat("sensor_timeout_s", 2.0, above=0.0)
         self.sample_max_age_s = config.getfloat("sample_max_age_s", 1.0, above=0.0)
         self.window_max_sample_gap_s = config.getfloat("window_max_sample_gap_s", 0.05, above=0.0)
@@ -297,8 +331,17 @@ class FilamentForce:
         self._window_quality = "unknown"
         self._invalid_windows = 0
         self._sample_health = SampleHealth()
-        self._baseline = StableBaseline()
-        self._baseline_wait_since: float | None = None
+        # Both legacy mode names use the qualified tare command.
+        self.tare_mode = config.getchoice("tare_mode", {"auto": "auto", "manual": "manual"}, "auto")
+        self.tare_duration = config.getfloat("tare_duration", 1.0, above=0.0, maxval=5.0)
+        self.tare_reference_g: float | None = config.getfloat("tare_reference_g", None)
+        self.tare_reference_tolerance_g = config.getfloat(
+            "tare_reference_tolerance_g", 100.0, above=0.0)
+        if ((self.tare_reference_g is not None and not math.isfinite(self.tare_reference_g))
+                or not math.isfinite(self.tare_reference_tolerance_g)):
+            raise config.error("filament_force: tare reference and tolerance must be finite")
+        self._tare_capture: TareCapture | None = None
+        self._tare_job: tuple[str, float] | None = None
         self._watchdog_started: float | None = None
         self._protection_queued = False
         self._protection_generation: int | None = None
@@ -307,7 +350,7 @@ class FilamentForce:
         self._protection_fault = ""
         self._diagnostic_stop_queued = False
         self._diagnostic_stop_generation: int | None = None
-        self.diagnostic_shutdown_on_limit = config.getboolean("diagnostic_shutdown_on_limit", True)
+        self.diagnostic_shutdown_on_limit = config.getboolean("diagnostic_shutdown_on_limit", False)
         self._resume_capture: FreeAirDiagnostic | None = None
         self.min_delta_g: float = config.getfloat("min_delta_g", 15.0, above=0.0)
         self.high_sigma: float = config.getfloat("high_sigma", 4.0, above=0.0)
@@ -325,6 +368,7 @@ class FilamentForce:
         self.min_learn_windows: int = config.getint("min_learn_windows", 5, minval=2)
         self.oh_shit_force: float = config.getfloat("oh_shit_force", 4000.0, above=0.0)
         self.jam_dwell_s: float = config.getfloat("jam_dwell_s", 0.15, above=0.0)
+        validate_shared_diagnostic(self, config, diagnostic_stats, diagnostic_dwell)
         self.poll_interval: float = (
             config.getint("poll_interval_ms", 250, minval=50, maxval=2000) / 1000.0
         )
@@ -387,13 +431,15 @@ class FilamentForce:
         self._force_ref: float = 0.0
         self._force_ref_locked: bool = False
         self._seen_forward_e: bool = False
-        self._idle_confirmed: bool = False
         self._last_force: float = 0.0
         self._e_idle_since: float | None = None
         self._last_idle_s: float = 0.0
         self._after_idle: bool = False
         self._unretract_remaining: float = 0.0
         self._jam_above_since: float | None = None
+        self._primary_absolute = make_absolute(AbsoluteForceConfig(
+            self.oh_shit_force, self.jam_dwell_s, self.window_max_sample_gap_s))
+        self._primary_statistical: dict[int, ConfiguredWindowStrategy] = {}
         self._triggering: bool = False
         self._poll_timer: Any | None = None
         self._client_attached: bool = False
@@ -411,6 +457,7 @@ class FilamentForce:
 
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
         self.printer.register_event_handler("print_stats:reset", self._handle_job_reset)
+        self.printer.register_event_handler("print_stats:start_printing", self._sync_tare_job)
         self.printer.register_event_handler("klippy:shutdown", self._handle_model_shutdown)
         self.printer.register_event_handler("klippy:disconnect", self._handle_model_disconnect)
         for event in (
@@ -430,6 +477,10 @@ class FilamentForce:
         )
 
         self._register_jam_action(config)
+        self.gcode.register_command(
+            "FILAMENT_FORCE_TARE", self.cmd_FILAMENT_FORCE_TARE,
+            desc="Lock a qualified hot stationary software tare before printing",
+        )
         self.gcode.register_command(
             "FILAMENT_FORCE_Z_ACK", self.cmd_FILAMENT_FORCE_Z_ACK,
             desc="Acknowledge manually reconciled previous Z correction while idle",
@@ -564,6 +615,8 @@ class FilamentForce:
             self.last_msg = f"load cell resolve failed: {exc}"
             self._load_cell = None
         self._extruder = self.printer.lookup_object(self.extruder_name, None)
+        if self.printer.lookup_object("print_stats", None) is not None:
+            tare_controller.PrintExtrusionGuard(self)
         mcu = self.printer.lookup_object("mcu", None)
         if mcu is not None:
             self._estimated_print_time = mcu.estimated_print_time
@@ -629,10 +682,7 @@ class FilamentForce:
         self._window.reset()
         if hasattr(self, "_event_journal"):
             self._event_journal.clear_trace()
-        # A prequalified baseline belongs to this automatic recovery only.
-        if not (self._recovery.state in (RecoveryState.RESUMING, RecoveryState.VERIFYING)
-                and self._force_ref_locked):
-            self._unlock_baseline()
+        self._jam_above_since = None
         self._last_force = 0.0
         self._e_idle_since = None
         self._last_idle_s = 0.0
@@ -661,12 +711,51 @@ class FilamentForce:
         estimated = clock(now) if clock is not None else None
         fresh = [sample for sample in samples if self._sample_health.note(
             sample.timestamp, now, estimated=estimated, max_age_s=self.sample_max_age_s)]
+        tare = getattr(self, "_tare_capture", None)
+        if tare is not None:
+            for sample in fresh:
+                tare.note(sample)
+            return True
         capture = self._resume_capture
         if capture is not None:
             for sample in samples:
                 capture.note(sample)
             if capture.limit_hit:
                 self._queue_diagnostic_shutdown(capture)
+            return True
+        continuous = getattr(self, "_continuous_diag", None)
+        if continuous is not None:
+            try:
+                if not self._diagnostic_ready(self._diag_generation) or not self._diag.active:
+                    continuous.invalidate()
+            except Exception:
+                continuous.invalidate()
+                logging.exception("filament_force continuous diagnostic context check failed")
+            for sample in fresh:
+                try:
+                    if continuous.generation is not None and continuous.generation != self._diag_generation:
+                        continuous.invalidate()
+                        break
+                    position = float("nan")
+                    try:
+                        if self._extruder is not None:
+                            position = float(self._extruder.find_past_position(sample.timestamp))
+                    except Exception:
+                        # Still feed the sample to the model-free protection.
+                        logging.debug("filament_force diagnostic E history unavailable", exc_info=True)
+                    continuous.note(sample, position)
+                    if continuous.result is Diagnosis.FORCE_LIMIT and not continuous.limit_reported:
+                        continuous.limit_reported = True
+                        self._publish_event("diagnosis_force_limit",
+                            source="absolute_force", force_g=abs(sample.force - continuous.session.reference),
+                            force_limit_g=self._diag.limit_g, extruded_mm=continuous.extruded_mm,
+                            commanded_extrusion_mm=continuous.max_extrusion,
+                            immediate_cancel_supported=False, action="remain_paused",
+                            diagnostic_window=continuous.journal.trace(continuous.session.reference))
+                except Exception:
+                    continuous.invalidate()
+                    logging.exception("filament_force continuous diagnostic evidence failed")
+                    break
             return True
         if self._diag.active:
             for sample in samples:
@@ -682,6 +771,9 @@ class FilamentForce:
         if self._triggering and not in_probe:
             return True
         for sample in fresh:
+            after = getattr(self, "_online_z_after", None)
+            if not in_probe and after is not None and sample.timestamp <= after:
+                continue
             if (self._last_force_sample_time is not None
                     and sample.timestamp - self._last_force_sample_time > self.window_max_sample_gap_s):
                 self._jam_above_since = None
@@ -693,23 +785,13 @@ class FilamentForce:
                 self._cal.note(sample.force)
                 continue
             self._spike.note_force(sample.force)
-            if (
-                not self._spike.active
-                and not self._force_ref_locked
-                and not self._seen_forward_e
-                and self._idle_confirmed
-            ):
-                ref = self._baseline.note(sample, self.baseline_time, self.baseline_max_span_g)
-                if ref is not None:
-                    self._force_ref = ref
-                    self._force_ref_locked = True
-                    self._baseline_wait_since = None
             # NB: poll_interval_ms lag (default 250ms) before idle is
             # visible here. Hops shorter than that still mix in. Do not
             # include samples once poll has marked E idle - time-average
             # of travel/accel would look like runout or jam.
             if (
                 not self._spike.active
+                and getattr(self, "_online_z", None) is None
                 and self._unretract_remaining <= 0.0
                 and self._e_idle_since is None
             ):
@@ -726,7 +808,6 @@ class FilamentForce:
     def _note_idle(self, eventtime: float) -> None:
         self._live_e_speed = 0.0
         self._live_e_at = None
-        self._idle_confirmed = True
         if self._e_idle_since is None:
             self._e_idle_since = eventtime
         idle_s = eventtime - self._e_idle_since
@@ -745,6 +826,7 @@ class FilamentForce:
             or self._spike.active
             or self._cal.active
             or self._diag.active
+            or getattr(self, "_online_z", None) is not None
             or self._recovery.state is RecoveryState.RESUMING
             or self.actions.pending_recheck
         ):
@@ -766,7 +848,6 @@ class FilamentForce:
         )
         if reset_win:
             self._window.reset()
-            self._idle_confirmed = True
             if self._e_idle_since is None:
                 self._e_idle_since = eventtime
             return next_time
@@ -787,14 +868,11 @@ class FilamentForce:
                 self._after_idle = True
             self._window.note_idle(self._last_idle_s, self.idle_reset_s)
         self._e_idle_since = None
-        self._idle_confirmed = False
         if not self._force_ref_locked:
-            # Do not lock ref=0 (or a partial motion average). |F-0| is
-            # the cell preload (~2kg) and trips HIGH against a learned
-            # filament band. Wait for E-idle samples in _force_client.
-            self._baseline.reset()
-            if self._baseline_wait_since is None:
-                self._baseline_wait_since = eventtime
+            # Fallback for moves issued directly to the toolhead, outside G-code.
+            if self.actions.is_printing():
+                self._seen_forward_e = True
+                protection_controller.queue_protection(self, eventtime, "force baseline unavailable")
             return next_time
         self._seen_forward_e = True
 
@@ -825,9 +903,14 @@ class FilamentForce:
         self._after_idle = False
 
         book = self._book_for(self.active_tool)
+        layers = getattr(self, "_layers", None)
+        clock = self._estimated_print_time
+        print_time = clock(eventtime) if layers is not None and clock is not None else None
+        layer = (layers.window(clock(eventtime - completed.t_win - self.poll_interval), print_time)
+                 if layers is not None and clock is not None and print_time is not None else None)
         if getattr(self, "event_enabled", False):
             self._event_journal.windows.append({
-                "host_monotonic_s": eventtime, "duration_s": completed.t_win,
+                "host_monotonic_s": eventtime, "layer": layer, "duration_s": completed.t_win,
                 "e_speed_mm_s": completed.e_speed, "force_g": raw_g,
                 "bin": bin_i, "short_bead": short_bead,
                 "sample_count": completed.sample_count,
@@ -841,30 +924,44 @@ class FilamentForce:
         hist = book.bin_hist(bin_i)
         bin_was_learned = hist.learned
         runout_was_learned = book.runout.learned
+        verifying = getattr(self, "_online_z_healthy", None)
         context = OperatingContext(
             tool=self.active_tool if self.active_tool >= 0 else -1,
             eventtime=eventtime, extrusion_speed=completed.e_speed,
-            short_bead=short_bead,
+            short_bead=short_bead, layer=layer,
+            learning_allowed=(verifying is None and (layers is None or (
+                layer is not None and layer >= self.learn_from_layer))),
         )
         tool_key = context.tool
         validating = (
             (tool_key, bin_i) in self._restored_bins
             or (tool_key, -1) in self._restored_bins
         )
-        trip = detection_policy.observe_restored(
-            book, self._restored_bins, tool_key,
-            raw_g, context.extrusion_speed, self.speed_bin_edges,
-            short_bead=context.short_bead,
-            high_sigma=self.high_sigma,
-            min_delta_g=self.min_delta_g,
-            confirm_windows=self.confirm_windows,
-            recover_windows=self.recover_windows,
-            drop_ratio=self.drop_ratio,
-            runout_max_level_g=self.runout_max_level_g,
-            trip_high=self.sigma_jam,
-            eventtime=context.eventtime,
-            max_gap_s=self.confirm_max_gap_s,
-        )
+        config = primary_statistical(self)
+        # Books and pending dictionaries can be replaced by runtime SET/reset.
+        strategies = getattr(self, "_primary_statistical", None)
+        if strategies is None:
+            strategies = self._primary_statistical = {}
+        strategy = strategies.get(tool_key)
+        if (strategy is None or strategy.source.book is not book
+                or strategy.source.pending is not self._restored_bins
+                or strategy.source.edges != self.speed_bin_edges):
+            strategy = make_statistical(
+                make_speed_bin_source(book, self.speed_bin_edges, self._restored_bins, tool_key),
+                config, allow_learning=True,
+                name=getattr(self, "statistical_strategy", "statistical_force"))
+            strategies[tool_key] = strategy
+        strategy.config = config
+        decision = strategy.observe_window(raw_g, context)
+        trip = decision.trip
+        if verifying is not None and not short_bead:
+            # Without a learned bin, the mandatory absolute rule still has
+            # authority. Resume learning after fresh low-load print evidence.
+            healthy = decision.healthy or (not bin_was_learned and not validating
+                        and trip is None and raw_g < self.oh_shit_force
+                        and self._jam_above_since is None)
+            streak = verifying + 1 if healthy else 0
+            self._online_z_healthy = None if streak >= self.recover_windows else streak
         if validating and not short_bead:
             self._ff_log("model_validate", {
                 "tool": tool_key, "bin": bin_i,
@@ -966,11 +1063,10 @@ class FilamentForce:
         )
         detail = f"{raw_g:.0f}g"
         source = "model_validation" if validating else "band"
-        self.reactor.register_callback(
-            lambda et, k=trip_kind, d=detail, raw=raw_g, src=source, gen=self._diag_generation: self._trip(
-                k, d, source=src, force_g=raw, expected_generation=gen,
-            )
-        )
+        observation = (TripObservation(print_time, layer, completed.e_speed, decision.expected_g)
+                       if layers is not None else None)
+        queue_trip(self, trip_kind, detail, source=source, force_g=raw_g,
+                   observation=observation)
         return next_time
 
     def _begin_spike_check(
@@ -1086,6 +1182,8 @@ class FilamentForce:
             raise gcmd.error("filament_force: TEST_RUNOUT refused (busy)")
         if self._load_cell is None:
             raise gcmd.error("filament_force: TEST_RUNOUT refused (no load cell)")
+        if not self._force_ref_locked:
+            raise gcmd.error("filament_force: TEST_RUNOUT requires a qualified hot tare")
         if not self._armed:
             self._arm()
         forward = force_signal.forward_e_for_test_runout(
@@ -1229,7 +1327,8 @@ class FilamentForce:
         self.oh_shit_force = suggested
         configfile = self.printer.lookup_object("configfile", None)
         if configfile is not None:
-            configfile.set("filament_force", "oh_shit_force", f"{suggested:.1f}")
+            section, option = getattr(self, "_force_limit_location", ("filament_force", "oh_shit_force"))
+            configfile.set(section, option, f"{suggested:.1f}")
         self._cal.outcome = (
             f"filament_force: jam threshold {suggested:.0f}g "
             f"(peak {peak:.0f}g). SAVE_CONFIG to keep it."
@@ -1300,6 +1399,9 @@ class FilamentForce:
             "model_pending_validation": len(self._restored_bins),
             "model_uncertain": sum(v < 0 for v in self._restored_bins.values()),
             "first_layer_z_enabled": int(self.first_layer.enabled),
+            "z_adjust_first_layers": getattr(self, "z_adjust_first_layers", 1),
+            "z_adjust_pending": getattr(self, "_online_z", None) is not None,
+            "learn_from_layer": getattr(self, "learn_from_layer", 2),
             "first_layer_z_adjustments": self.first_layer.adjustments,
             "first_layer_z_total_mm": self.first_layer.applied_mm,
             "first_layer_z_max_adjustments": self.first_layer.max_adjustments,
@@ -1653,7 +1755,7 @@ class FilamentForce:
 
     cmd_FILAMENT_FORCE_SUPPRESS_help = (
         "Suppress scoring during probe/toolchange: "
-        "FILAMENT_FORCE_SUPPRESS ENABLE=0|1"
+        "FILAMENT_FORCE_SUPPRESS ENABLE=0|1 [REVALIDATE=1]"
     )
 
     def cmd_FILAMENT_FORCE_SUPPRESS(self, gcmd: GCodeCommand) -> None:
@@ -1664,7 +1766,8 @@ class FilamentForce:
         self._window.reset()
         self._e_idle_since = self.reactor.monotonic()
         if not self.suppress:
-            self._unlock_baseline()
+            if gcmd.get_int("REVALIDATE", 0, minval=0, maxval=1):
+                self._unlock_baseline()
             self._unretract_remaining = 0.0
             self._after_idle = False
         self._ff_log("suppress", {"on": 1 if self.suppress else 0})

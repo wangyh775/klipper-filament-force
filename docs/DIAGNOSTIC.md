@@ -1,69 +1,79 @@
-# Free-air fault diagnosis
+# Unified jam diagnosis and bounded recovery
 
-English | [简体中文](DIAGNOSTIC.zh-CN.md) · [Home](../README.md) · [System architecture](ARCHITECTURE.md)
+[简体中文](DIAGNOSTIC.zh-CN.md) | English
 
-> Current v0.2 implementation. Diagrams are schematic; hardware qualification is outstanding.
+## Design contract (experimental)
 
-## Purpose and preparation
+Keep the existing per-speed-bin force model, statistical confirmation and independent hard-force threshold. No new rebound detector, periodicity algorithm, free-air training model or automatic PA tuning.
 
-Diagnosis follows an acknowledged module-owned fault pause. Hard-force, statistical HIGH and persistent restored-model mismatch enter the same JAM workflow. It is not a first-stage detector. Safe clearance is mandatory; the default preparation hook does not move or grant clearance.
+Both statistical HIGH and absolute-force trips (and persistent model-validation mismatch) enter the same JAM workflow. A hard trip is urgent evidence of overload, not proof of a nozzle obstruction. Stop the print before diagnosing. Runout retains its existing independent pause path.
 
-![Fig. 5. Both jam sources share one diagnosis path.](media/en/05-strategies.svg)
+Two weak G-code strategies:
+- `FILAMENT_FORCE_JAM_ACTION`: pre-diagnosis pause/park/clearance preparation. Preserve the existing name and parameters; add SOURCE and E_SPEED. Default is a no-op after core fault-pause acknowledgement; it does not invent a park location. Core enforces pause even if an overridden macro omits it.
+- `FILAMENT_FORCE_CONFIRMED_JAM_ACTION`: after repeatable high free-air resistance, leave the job paused and report by default. Custom actions may notify or perform independently validated cleanup; must not resume the job directly.
 
-*Fig. 5. Both jam sources share one diagnosis path.*
-Core pauses before the weak preparation hook `FILAMENT_FORCE_JAM_ACTION`. Custom hook receives TOOL, SOURCE, FORCE_G, E_SPEED, TARGET, FIRST_LAYER. Only after a safe machine-specific park and M400 may it issue `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`. Default grants no clearance. `FILAMENT_FORCE_CONFIRMED_JAM_ACTION` handles repeated high free-air resistance and defaults to a paused message; adds DIAG_MEAN_G, DIAG_PEAK_G, RESULT. Runout remains separate.
+The first strategy must return with the nozzle clear of the bed and print, all axes safely positioned, and waste safely collected. For unattended diagnosis it must explicitly signal clearance using `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` after M400. The default does not grant clearance. Manual `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1` remains available.
 
-![Fig. 6. Physical interpretation; not proof of flow.](media/en/06-free-air.svg)
+![Shared diagnosis path](media/en/05-strategies.svg)
 
-*Fig. 6. Physical interpretation; not proof of flow.*
-![Fig. 7. Nominal pulse timing; not measured data.](media/en/07-pulses.svg)
+![Free-air interpretation](media/en/06-free-air.svg)
 
-*Fig. 7. Nominal pulse timing; not measured data.*
-Default speed 3 mm/s, optional matching caps incident speed at configured speed. Actual E length max(configured minimum, v×0.5 s), default 1.5 mm ×3. Idle median reference from 0.8 s, at least five samples and max span 30 gf by default. Score middle 60% of nominal move, with coverage checks; mean absolute force relative to reference. Peak cap = min(diagnostic_force_limit, oh_shit_force); stops subsequent pulses and requests host shutdown by default, without guaranteeing immediate cancellation of queued motion. All means high → restriction_suspected; all low → low_force; all within bounds → flow_compatible; mixed/missing/invalid → inconclusive; limit → force_limit. Learned reference of diagnostic bin preferred, manual bounds fallback cannot authorize automatic resume. At/above incident speed may cross bins only with trusted references; slower test requires same bin and ≥80% incident speed. No independent free-air learning. A positive diagnosis does not prove flow; higher-speed cross-bin assumption requires hardware validation.
+## State machine
 
-## Pulse measurement and reference
-
-For pulse j, mean m_j = average(|Fᵢ−F_idle|) over the middle 60% of the nominal interval; peak p_j is the maximum absolute deviation of captured pulse samples. A usable learned reference requires finite μ,σ, μ > min_delta_g > 0, σ ≥ 0 and high_sigma > 0. The diagnostic lower bound is max(min_delta_g, L_low); require 0 < lower < H < cap, without clamping H. Otherwise manual bounds may classify, but cannot authorize automatic recovery. The short-pulse statistic is not equivalent to the rolling printing statistic; cross-bin qualification is an empirical engineering assumption. Baseline is 0.8 s, nominal pulse at least 0.5 s, M400 and 0.3 s wait per pulse. Actual motion timing is planner-dependent.
-
-
-With diagnosis speed $v_d$, configured minimum pulse length $l_{\min}$, nominal pulse interval $[a_j,b_j]$ and its middle sample set $\mathcal I_j$:
-
-$l_d=\max(l_{\min},0.5v_d),\qquad T_p=l_d/v_d$
-
-$m_j=\frac1{|\mathcal I_j|}\sum_{i\in\mathcal I_j}|F_i-F_{\mathrm{idle}}|,\qquad p_j=\max_{\mathrm{captured}}|F_i-F_{\mathrm{idle}}|$
-
-$F_{\mathrm{cap}}=\min(\text{diagnostic\_force\_limit},F_{\max}),\qquad L_d=\max(\delta,D),\quad U_d=H$
-
-Here $D$ and $H$ are reference LOW and HIGH bounds (see [runout](RUNOUT_DETECTION.md) and [jam detection](JAM_DETECTION.md)). A model range requires $0<L_d<U_d<F_{\mathrm{cap}}$. All means strictly above $U_d$ indicate high resistance; all strictly below $L_d$ indicate low force; all in the closed interval $[L_d,U_d]$ are compatible. Mixed results are inconclusive. Peak safety cap takes precedence. Diagnosis additionally requires the same tool, extrusion-ready heater, and actual and target temperatures each within 10 °C of the original positive target.
-
-## Configuration and operation
-
-```ini
-# Within [filament_force]; defaults, not safe machine-specific values
-diagnostic_enabled: False
-diagnostic_auto: False
-diagnostic_match_speed: False
-diagnostic_speed: 3.0
-diagnostic_pulse_mm: 0.5
-diagnostic_pulses: 3
-diagnostic_baseline_span: 30.0
-diagnostic_max_sample_gap_s: 0.05
-diagnostic_force_limit: 0
-diagnostic_force_min: 0
-diagnostic_force_max: 0
-diagnostic_shutdown_on_limit: True
+```mermaid
+flowchart TD
+ A["Confirmed print jam"] --> B{"Eligible early-layer correction?"}
+ B -->|yes| C["Apply online Z correction"]
+ C --> D["Detect again after execution"]
+ B -->|no| E["Pause and verify clearance"]
+ E --> F{"Same detector in free air"}
+ F -->|abnormal or insufficient| G["Stay paused"]
+ F -->|compatible| H["Check layer and recovery eligibility"]
 ```
 
-Enable only after qualifying a positive safe force cap, temperature and motion. After an acknowledged fault pause and verified safe park, manual diagnosis uses `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1`; it does not request recovery by default. Automatic diagnosis requires diagnostic_auto and the preparation macro's explicit `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` after M400. Each incident permits one diagnostic attempt before a new retry. Full nominal pulse coverage, finite monotonic timestamps and bounded adjacent/edge gaps are required; the middle 60% alone is insufficient. Peak cap has priority over all classifications. A manual bound can classify but cannot authorize automatic recovery.
 
-| Result | Meaning and response |
-|---|---|
-| restriction_suspected | All pulse means high; confirmed-jam hook, stay paused |
-| flow_compatible | All within bounds; only eligible for further recovery gates |
-| low_force | All below lower bound; remain paused |
-| inconclusive | Mixed, missing or unusable reference; remain paused |
-| force_limit | Safety cap; no further pulses, default host shutdown request |
+MONITORING → PREPARING → WAITING_DIAGNOSIS → DIAGNOSING → CONFIRMED_JAM / WAITING_RECOVERY / FAILED.
 
-A high force is not unique proof of nozzle clog; normal force is not proof of flow. No independent free-air learning, rebound detector or automatic PA adjustment.
+With opt-in automatic recovery, WAITING_RECOVERY → RESUMING → VERIFYING → MONITORING or FAILED. No diagnostic or recovery samples train the normal model. Reset transient recovery state on cancellation, completion, new job, or shutdown. Preserve hard-force protection during printing and model-free force protection during the finite native move. Only one diagnostic per incident. Cap and count automatic retries per job; re-arm only after consecutive healthy windows. Unknown layer, unlearned speed, unstable baseline, missing samples, temperature change, or invalid recovery conditions never authorize automatic resumption.
 
-[Recovery](RECOVERY.md) · [Configuration](CONFIGURATION.md) · [First-stage detection](JAM_DETECTION.md)
+## Diagnosis
+
+One explicitly qualified finite native G1 E move inherits the job tare.
+Independent calculators reuse the frozen shared model, hard-force and statistical
+strategies. No diagnosis data trains the model. Untrusted/missing references
+cannot authorize recovery. Distance defaults to zero (refuse motion); speed
+is configurable or matched up to the ceiling. Force limit publishes immediately
+and remains paused after drain; ordinary PAUSE does not cancel native G1.
+The distance requires hardware worst-case qualification, and the timeout is
+an evidence deadline, not a cancellation mechanism.
+
+Sample coverage must span the entire move. Score any remaining partial distance
+window before authorizing recovery. An abnormal or unqualified tail keeps the
+job paused. Failed automatic verification preserves a valid job tare so the
+operator can still perform a supervised manual recovery.
+
+## Online Z correction and recovery
+
+In the first N layers, sustained absolute force uses the fixed step.
+Statistical HIGH can select force-error or fixed correction. The default
+fixed step and per-step cap are +0.05 mm. Both paths share three corrections
+and +0.15 mm per job. Once the queued offset has executed, the existing
+printing detector collects new evidence. A further jam with no remaining
+correction goes to fault pause. The subsequent floating diagnosis uses the
+same thresholds and confirmation rules with a frozen model. Early-layer
+faults wait for manual recovery. Later layers may use opt-in automatic resume.
+
+## Validation
+
+Test both original trip sources, both strategy hooks, missing clearance, no learned model, high/low/mixed/no-sample diagnosis, capped attempts, verification timeout, cancel/restart, stale callbacks and preservation of learned histories. Verify the sign, axis limits, execution and cleanup of online Z offsets on the machine. Hardware qualification is required before enabling unattended actions. Keep defaults conservative. The v0.2 integration is in PR #6 (including PR #7). Automatic diagnosis requires explicit safe-park acknowledgement, and automatic recovery requires an explicit tested resume_gcode or custom resume action. See README, configuration comments and the PR for validation status before enabling options.
+
+Reset the consecutive retry budget after a sustained healthy run (default 60 s), retaining a separate per-job total. See [event protocol](EVENTS.md).
+
+## Z correction transaction
+
+Check the layer, homing and Z limits before journaling intent. Submit the
+native `SET_GCODE_OFFSET`, verify the origin, and commit once the motion clock
+reaches the end of that move. Preserve an unresolved ledger on ambiguity.
+Job cleanup subtracts only the owned offset when the origin still matches.
+
+[Configuration](CONFIGURATION.md) · [Recovery](RECOVERY.md) · [Events](EVENTS.md)

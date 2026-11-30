@@ -13,7 +13,8 @@ from .signal_core import Sample
 # Public producer-side catalog; independent of every event consumer.
 EVENT_SEVERITIES = {
     "jam_detected": "warning", "runout_detected": "warning",
-    "diagnosis_result": "info", "jam_confirmed": "critical",
+    "diagnosis_result": "info", "diagnosis_force_limit": "critical",
+    "jam_confirmed": "critical",
     "z_adjusted": "info", "recovery_started": "info",
     "recovery_verified": "info", "recovery_failed": "warning",
     "sensor_fault": "critical", "pause": "warning", "resume": "info",

@@ -28,6 +28,7 @@ sudo systemctl restart moonraker
 | `filament_force:jam_detected` | `notify_filament_force_jam_detected` | 疑似堵头 |
 | `filament_force:runout_detected` | `notify_filament_force_runout_detected` | 断料或送料异常 |
 | `filament_force:diagnosis_result` | `notify_filament_force_diagnosis_result` | 浮空诊断结果 |
+| `filament_force:diagnosis_force_limit` | `notify_filament_force_diagnosis_force_limit` | 诊断过程中绝对力超限，保持暂停 |
 | `filament_force:jam_confirmed` | `notify_filament_force_jam_confirmed` | 浮空重复高阻力 |
 | `filament_force:z_adjusted` | `notify_filament_force_z_adjusted` | 已应用 Z 补偿 |
 | `filament_force:recovery_started` | `notify_filament_force_recovery_started` | 恢复动作已确认 |
@@ -39,7 +40,7 @@ sudo systemctl restart moonraker
 
 ## 示例：堵头通知
 
-模拟数据，非实测。jam_detected 携带故障受力窗口；jam_confirmed 复用原故障窗口，另含 window_event_id 与诊断脉冲统计；若原快照已不可用，window 为 null，不伪造数据。
+模拟数据，非实测。jam_detected 携带故障受力窗口；jam_confirmed 复用原故障窗口，另含 window_event_id 与诊断窗口统计；若原快照已不可用，window 为 null，不伪造数据。
 
 ```json
 {
@@ -160,7 +161,7 @@ curl -s 'http://127.0.0.1:7125/printer/objects/query?filament_force=event_manife
 | window.windows | 对象数组 | 最近窗口：host_monotonic_s、duration_s、e_speed_mm_s、force_g、bin、short_bead；mean_g、stdev_g、z_score、anomaly、learned 等评分字段可能缺失 |
 | result、reason | 字符串 | 诊断结果或已覆盖的失败原因 |
 | diagnostic_speed_mm_s、extruded_mm | 数值 | 诊断指令速度及累计指令 E |
-| pulse_means_g、pulse_peaks_g | 数值数组 | 已记录有效脉冲统计 |
+| pulse_means_g、pulse_peaks_g | 数值数组 | 兼容旧字段名，实际为连续距离窗口统计 |
 | reference_compatible | 布尔 | 参考与速度门控，不是完整恢复授权 |
 | step_mm、total_mm | 数值 | 已应用补偿，mm |
 | attempts | 整数 | 连续恢复尝试次数 |
@@ -170,6 +171,9 @@ curl -s 'http://127.0.0.1:7125/printer/objects/query?filament_force=event_manife
 
 [完整模拟 JSON](examples/jam-event.json) 用于接口联调（不产生实际故障，非实测数据）。
 
+## 连续诊断事件
+
+首次诊断超限发布 diagnosis_force_limit（单故障诊断只发一次），包含 force_g、force_limit_g、extruded_mm、commanded_extrusion_mm、diagnostic_window、action=remain_paused、immediate_cancel_supported=false。最终 diagnosis_result 包含窗口均值/峰值及完整有界轨迹，旧 pulse_* 字段仍作为兼容别名。剩余 G1 可能继续执行；事件不是运动急停确认。
 
 ## 保护及状态转换可靠性
 

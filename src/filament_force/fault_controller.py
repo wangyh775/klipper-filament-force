@@ -12,6 +12,7 @@ from .pause import MonitorTemplate
 from .pause_context import PauseContext
 from .recovery import Recovery, RecoveryState
 from .protection_controller import clear_protection_queue
+from .online_z import QueuedTrip, TripObservation, try_online_z
 from .runtime_contract import JAM_ACTION as _JAM_ACTION, CONFIRMED_JAM_ACTION as _CONFIRMED_JAM_ACTION, PAUSE_ACTION as _PAUSE_ACTION, RESUME_ACTION as _RESUME_ACTION
 
 if TYPE_CHECKING:
@@ -25,6 +26,10 @@ def _handle_job_reset(self: FilamentForce, *args: object) -> None:
     del args
     self._save_model_store(checkpoint=True)
     self._diag_generation += 1
+    if hasattr(self, "_layers"):
+        self._layers.clear()
+        self._queued_trip = None
+        self._online_z = self._online_z_after = self._online_z_healthy = None
     self._incident_state.end()
     self._watchdog_started = None
     clear_protection_queue(self)
@@ -44,6 +49,11 @@ def _handle_job_reset(self: FilamentForce, *args: object) -> None:
     for key in self._restored_bins:
         self._restored_bins[key] = 0
     self._jam_above_since = None
+    if hasattr(self, "_tare_job"):
+        self._tare_job = None
+        self._unlock_baseline()
+        self._window.reset()
+        self._last_e_pos = self._last_e_time = None
     if self._diag.active:
         self._diag.abort()
     self._diag_attempted = False
@@ -219,6 +229,7 @@ def _trip(
     *, source: str = "hard", force_g: float = 0.0,
     expected_generation: int | None = None,
     expected_state: RecoveryState | None = None,
+    observation: TripObservation | None = None,
 ) -> None:
     if expected_state is not None and self._recovery.state is not expected_state:
         return
@@ -233,13 +244,18 @@ def _trip(
             if (generation != self._diag_generation or self.actions.pending_recheck
                     or (expected_state is not None and self._recovery.state is not expected_state)):
                 return
-            self._handle_trip(kind, detail, source, force_g)
+            if observation is None:
+                self._handle_trip(kind, detail, source, force_g)
+            elif not try_online_z(self, QueuedTrip(kind, detail, source, force_g,
+                                                  observation, generation)):
+                self._handle_trip(kind, detail, source, force_g, observation=observation)
     finally:
         self._triggering = False
 
 
 def _handle_trip(
-    self: FilamentForce, kind: TripKind, detail: str, source: str, force_g: float
+    self: FilamentForce, kind: TripKind, detail: str, source: str, force_g: float,
+    *, observation: TripObservation | None = None,
 ) -> None:
     printing = self.actions.is_printing()
     if not printing and not self._test_runout:
@@ -257,6 +273,8 @@ def _handle_trip(
         and self.reactor.monotonic() - self._live_e_at <= 2 * self.poll_interval else 0.0
     )
     self._incident_layer = None
+    if observation is not None:
+        self._incident_speed = observation.speed
     self._incident_recoverable = source in ("band", "hard") and not (was_verifying and source == "hard")
     self._spike.abort()
     tool = self.active_tool
@@ -264,20 +282,24 @@ def _handle_trip(
     self.last_trip = kind
     self._diag_attempted = False
     self._diag = FreeAirDiagnostic(max_sample_gap_s=self.diagnostic_max_sample_gap_s)
+    # Freeze the incident reference before the pause/park macros move anything.
+    if getattr(self, "_force_ref_locked", False):
+        self._diag.reference = self._force_ref
     self._diag_trip_source = source
     self._diag_first_layer = False
     if kind is TripKind.JAM:
         try:
-            stats_obj = self.printer.lookup_object("print_stats", None)
-            if stats_obj is not None:
-                layer = (stats_obj.get_status(self.reactor.monotonic()).get("info") or {}).get("current_layer")
-                self._incident_layer = layer if type(layer) is int and layer > 0 else None
-                z, homed = self._first_layer_z_position()
-                self._diag_first_layer = (
-                    type(layer) is int and layer == 1 and homed
-                    and z is not None and math.isfinite(z)
-                    and 0 <= z <= self.first_layer.max_height_mm
-                )
+            layer = observation.layer if observation is not None else None
+            if observation is None:
+                stats_obj = self.printer.lookup_object("print_stats", None)
+                if stats_obj is not None:
+                    layer = (stats_obj.get_status(self.reactor.monotonic()).get("info") or {}).get("current_layer")
+            self._incident_layer = layer if type(layer) is int and layer > 0 else None
+            z, homed = self._first_layer_z_position()
+            self._diag_first_layer = (
+                self._incident_layer == 1 and homed and z is not None and math.isfinite(z)
+                and 0 <= z <= self.first_layer.max_height_mm
+            )
         except Exception:
             logging.exception("filament_force: could not capture trip layer")
     self.last_msg = f"filament_force {kind.value} ({detail}; source={source})"

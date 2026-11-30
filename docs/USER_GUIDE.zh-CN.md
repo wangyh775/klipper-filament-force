@@ -6,7 +6,7 @@
 
 ## 调试顺序
 
-1. 检查称重标定、稳定基准、硬件安全载荷和独立联锁；监督健康打印，学习实际速度组。
+1. 检查称重标定、硬件安全载荷和独立联锁。监督试打前先在 `PRINT_START` 接入[热态去皮](CONFIGURATION.zh-CN.md#热态去皮)，在健康打印时学习实际速度组。
 2. FILAMENT_FORCE_QUERY 查看 enabled（空闲可能未布防）、模型状态、待验证、各组窗口数量、保存错误。
 3. JAM 后检查打印与暂停状态，安全停靠后才在已标定安全上限条件下诊断。高阻力需排故后人工恢复，不要通过清模型掩盖异常。
 4. 自动动作启用前分别验证诊断运动、同温度参考、恢复路径和 Z 方向。
@@ -44,10 +44,10 @@
 |---|---|---|---|---|
 | 基础监控 | False | False | False | False |
 | 人工诊断 | True | False | False | False |
-| 非首层自动恢复 | True | True | True | False |
+| 设定的前 N 层之后自动恢复 | True | True | True | False |
 | 完整反馈 | True | True | True | True |
 
-方案 2–4 须设置低于设备允许载荷、实测为正的 diagnostic_force_limit，并验证 3 mm/s 的流量（或设定已验证速度）。方案 2：暂停、安全停靠后执行 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1，预期输出结果且保持暂停。方案 3：验证设备专用准备宏，仅在实际安全浮空后 M400 再调用 FILAMENT_FORCE_DIAG_READY CLEARANCE=1；配置实测兼容的 resume_gcode 或自定义 RESUME_ACTION 调用真实底层恢复路径。方案 4：额外验证 PAUSE_STATE、正向间隙、轴限位、current_layer=1 及偏移清理。无人值守前须监督实机验证。first_layer_z_enabled=False 时首层诊断仍暂停，不会转入普通自动恢复。
+启用诊断的方案须验证 `diagnostic_max_extrusion` 的完整距离与配置速度。诊断使用打印力阈值。确认喷嘴浮空后才执行 `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1`。自动诊断的准备宏须先用 `M400` 排空运动，再执行 `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`。恢复宏单独实测。启用在线补偿时验证层号、Z 归零、轴限位、正向间隙及偏移清理。前 N 层故障进入暂停后须人工恢复。
 
 接口示例（注释为有意保留的占位，不是可直接运行的运动方案）：
 

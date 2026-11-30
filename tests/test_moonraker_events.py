@@ -82,3 +82,18 @@ def test_missing_extra_or_malformed_event_is_harmless() -> None:
     malformed["seq"] = True
     bridge._status({"filament_force": {"events": [None, malformed]}}, 0.)
     server.send_event.assert_not_called()
+
+
+def test_diagnostic_force_limit_native_event_preserves_trace() -> None:
+    bridge, server, _ = fixture()
+    journal = EventJournal()
+    journal.note(Sample(1., 4300.))
+    event = journal.emit("diagnosis_force_limit", force_limit_g=4000.,
+                         immediate_cancel_supported=False,
+                         diagnostic_window=journal.trace(0.))
+    status = {"filament_force": {"events": journal.status()}}
+    bridge._status(status, 1.)
+    bridge._status(status, 2.)
+    server.register_notification.assert_any_call(
+        "filament_force_events:diagnosis_force_limit", "filament_force_diagnosis_force_limit")
+    server.send_event.assert_called_once_with("filament_force_events:diagnosis_force_limit", event)

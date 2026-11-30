@@ -19,9 +19,12 @@ For the v0.2 framework integrated via PR #6/#7. Values below are source defaults
 | `poll_interval_ms` | `250` | ms; 50–2000 | Host polling of E position. | — |
 | `idle_reset_s` | `0.3` | s; >0 | Idle gap clearing partial window. | ✓ |
 | `min_learn_s` | `1.5` | s; ≥0 | Minimum duration for first window after idle; short beads skip both scoring and learning. | ✓ |
-| `baseline_time` | `0.15` | s; >0 | Stationary baseline acquisition duration. | — |
+| `baseline_time` | `0.15` | s; >0 | Legacy option retained for config and model migration. Hot tare uses tare_duration. | — |
 | `baseline_max_span_g` | `100.0` | g; >0 | Maximum baseline sample range. | — |
-| `baseline_timeout_s` | `3.0` | s; >0 | Timeout waiting for valid baseline in forward extrusion. | — |
+| `tare_duration` | `1.0` | s; >0, ≤5 | Hot tare capture duration. | — |
+| `tare_reference_g` | unset | gf; signed | Measured hot unloaded reference, required to lock tare. | — |
+| `tare_reference_tolerance_g` | `100.0` | gf; >0 | Maximum offset from the unloaded reference. | — |
+| `baseline_timeout_s` | `3.0` | s; >0 | Legacy option. Positive print G-code is rejected before queuing if tare is missing. | — |
 | `sensor_timeout_s` | `2.0` | s; >0 | Stale stream watchdog; protection pause/escalation. | — |
 | `sample_max_age_s` | `1.0` | s; >0 | Maximum accepted sample age relative to estimated MCU print time. | — |
 | `window_max_sample_gap_s` | `0.05` | s; >0 | Max intersample gap; also breaks hard-force dwell evidence. | — |
@@ -58,20 +61,83 @@ For the v0.2 framework integrated via PR #6/#7. Values below are source defaults
 
 ## Free-air diagnosis
 
-| Option | Default | Units / constraint | Meaning | Runtime SET |
-|---|---|---|---|---|
-| `diagnostic_enabled` | `False` | bool | Allow supervised diagnosis; default disabled. | — |
-| `diagnostic_auto` | `False` | bool | Automatic diagnosis only after explicit clearance acknowledgement. | — |
-| `diagnostic_match_speed` | `False` | bool | Match incident speed within configured ceiling and lower limit. | — |
-| `diagnostic_force_limit` | `0.0` | g; ≥0 | Measured safe cap required before diagnosis; zero is not a calibrated limit. | — |
-| `diagnostic_force_min` | `0.0` | g; ≥0 | Manual fallback lower bound; not authority for auto recovery. | — |
-| `diagnostic_force_max` | `0.0` | g; ≥0 | Manual fallback upper bound; must be below calibrated cap. | — |
-| `diagnostic_speed` | `3.0` | mm/s; 0.5–6 | Configured E feed speed. | — |
-| `diagnostic_pulse_mm` | `0.5` | mm; 0.5–3 | Minimum pulse length; actual max(minimum, speed × 0.5 s). | — |
-| `diagnostic_pulses` | `3` | count; 2–3 | Number of diagnostic pulses. | — |
-| `diagnostic_baseline_span` | `30.0` | g; >0 | Allowed stationary diagnostic baseline range. | — |
-| `diagnostic_max_sample_gap_s` | `0.05` | s; >0 | Maximum gap for diagnostic sample coverage. | — |
-| `diagnostic_shutdown_on_limit` | `True` | bool | Request host shutdown on diagnostic cap; not an instant hardware interlock. | — |
+| Legacy flat option | Default | Meaning |
+|---|---|---|
+| diagnostic_enabled | False | Allow supervised diagnosis |
+| diagnostic_auto | False | Automatic diagnosis after explicit safe clearance |
+| diagnostic_match_speed | False | Match incident speed up to configured speed |
+| diagnostic_speed | 3.0 | E-axis filament mm/s, 0.5–6 |
+| diagnostic_max_extrusion | 0 | Single native G1 distance, mm, 0–100; zero refuses motion |
+| diagnostic_timeout | 60 | Evidence deadline, s; not a motion cancellation timer |
+| diagnostic_healthy_windows | 3 | Consecutive trusted healthy windows |
+
+Old pulse/min/max/baseline-span and max-pending options are accepted for migration
+but do not select continuous diagnostic scoring. diagnostic_max_sample_gap_s
+and diagnostic_shutdown_on_limit (default False) apply to legacy stationary
+pre-resume capture. A single native G1 is not cancellable by ordinary PAUSE.
+Only configure a hardware-qualified distance, sufficient for the selected
+confirmation windows; do not enable unattended diagnosis before validation.
+
+## Optional modular CFG
+
+```ini
+[filament_force]
+sensor: load_cell_probe
+
+[filament_force_signal]
+# tare_reference_g: <measured signed grams-force>
+tare_duration: 1.0
+rolling_window: 0.05
+detection_length: 7.0
+
+[filament_force_strategy absolute_force]
+force_limit: 4000.0
+dwell_s: 0.15
+
+[filament_force_strategy statistical_force]
+statistical_strategy: statistical_force
+high_sigma: 4.0
+confirm_windows: 3
+
+[filament_force_model speed_bin]
+history_n: 16
+min_learn_windows: 5
+learn_from_layer: 2
+persistence: True
+
+[filament_force_diagnostic]
+enabled: False
+auto: False
+match_speed: True
+speed: 3.0
+extrusion_distance: 0
+timeout: 60.0
+healthy_windows: 3
+
+[filament_force_recovery]
+auto_resume_enabled: False
+first_layer_z_enabled: False
+z_adjust_first_layers: 1
+first_layer_z_step: 0.05
+first_layer_z_max_total: 0.15
+z_adjust_statistical_strategy: force_error
+```
+
+Move options out of the flat section when using a scoped section. Free-air diagnosis shares the printing detector's force limit, dwell, statistical strategy and confirmation settings. The defaults need three valid 7 mm windows, or at least 21 mm of usable filament travel. An old diagnostic strategy setting is accepted when it matches the primary detector. A legacy zero force limit inherits the primary limit.
+
+`learn_from_layer` defaults to 2 and includes layer 2. Unknown-layer or mixed-layer windows can still score against the existing model. Those windows cannot train it.
+
+### Hot tare
+
+1. At printing temperature, with the stationary nozzle clear and the extruder confirmed unloaded,
+   run `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1`. Record the signed force it reports.
+2. Set `tare_reference_g` to that measurement. In `PRINT_START`, call
+   `FILAMENT_FORCE_TARE CONFIRM=1` after the final contact probe and a move to
+   verified clearance, before the first positive print extrusion.
+3. Pause, diagnosis and recovery preserve the valid job tare. Tool changes or
+   empty parks require a new qualification. Legacy `tare_mode: auto` and `manual`
+   both use the same command and checks. Models with a matching legacy fingerprint
+   remain pending until live print windows validate their references.
 
 ## Recovery and first layer
 
@@ -79,19 +145,19 @@ For the v0.2 framework integrated via PR #6/#7. Values below are source defaults
 |---|---|---|---|---|
 | `auto_resume_enabled` | `False` | bool | Opt-in automatic resume; require validated hardware and hooks. | — |
 | `auto_resume_max_attempts` | `2` | count; 1–5 | Consecutive ordinary automatic retry budget. | — |
-| `auto_resume_job_max_attempts` | `10` | count; 1–100 | Total automatic attempts per job including first-layer attempts. | — |
+| `auto_resume_job_max_attempts` | `10` | count; 1–100 | Total automatic attempts per job. | — |
 | `auto_resume_reset_s` | `60.0` | s; >0 | Sustained healthy observed printing to reset consecutive budget. | — |
 | `auto_resume_verify_windows` | `3` | count; ≥1 | Healthy windows required for ordinary recovery. | — |
 | `recovery_verify_timeout` | `60.0` | s; >0 | Verification deadline. | — |
-| `first_layer_z_enabled` | `False` | bool | Opt-in layer-1 fixed-step correction. | — |
-| `first_layer_z_step` | `0.02` | mm; >0 and ≤0.05 | Positive increment; verify machine gap direction. | — |
+| `first_layer_z_enabled` | `False` | bool | Enable online Z correction in the first N layers. | — |
+| `first_layer_z_step` | `0.05` | mm; >0 and ≤0.05 | Positive fixed correction step. | — |
 | `first_layer_z_max_adjustments` | `3` | count; 1–10 | Maximum adjustment count. | — |
-| `first_layer_z_max_total` | `0.06` | mm; >0 and ≤0.2 | Cumulative compensation budget. | — |
+| `first_layer_z_max_total` | `0.15` | mm; >0 and ≤0.2 | Cumulative compensation budget. | — |
 | `first_layer_z_cooldown_s` | `10.0` | s; ≥0 | Minimum time between corrections. | — |
-| `first_layer_z_max_height` | `0.60` | mm; >0 | Maximum Z for first-layer eligibility. | — |
-| `first_layer_z_max_force` | `2000.0` | g; >0 | Force eligibility cap; validate device-specific value. | — |
-| `first_layer_verify_windows` | `2` | count; ≥1 | Healthy windows required after first-layer correction. | — |
-| `first_layer_min_improvement` | `0.15` | ratio; >0 and ≤1 | Required normalized high-force improvement for retry. | — |
+| `first_layer_z_max_height` | unset | mm; >0 | Optional additional G-code Z ceiling. | — |
+| `z_adjust_first_layers` | `1` | layers; ≥1 | Number of eligible layers starting at layer 1. | — |
+| `z_adjust_statistical_strategy` | `force_error` | `force_error` / `fixed` | Selects statistical-HIGH response. Absolute force always uses the fixed step. | — |
+| `z_adjust_force_slope_g_per_mm` | unset | g/mm; >0 | Measured force-to-gap slope for force-error correction. | — |
 | `z_ownership_file` | `~/printer_data/config/filament_force_z_ownership.json` | path | Separate coordinate ledger; never discard unresolved ownership. | — |
 
 ## Active spike test and event API

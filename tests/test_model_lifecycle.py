@@ -228,3 +228,24 @@ def test_console_reports_save_failure_even_in_quiet_mode(
     assert monitor._model_saved_at is None
     assert len(messages) == 1
     assert "model save failed" in messages[0]
+
+
+def test_legacy_tare_model_is_restored_under_validation(
+    make_monitor: Callable[[], FilamentForce], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from filament_force.strategies import SpeedBinModelSource
+
+    legacy = make_monitor()
+    learn(legacy)
+    legacy.model_store.save(legacy.books, {"profile": "PEEK"})
+    candidate = make_monitor()
+    monkeypatch.setattr(candidate, "_model_fingerprint", lambda: {
+        "profile": "PEEK", "tare_strategy": {"version": 1, "duration_s": 1.},
+    })
+    candidate._load_model_store()
+    assert candidate._model_load_state == "legacy_tare"
+    assert candidate._restored_bins == {(-1, 0): 0, (-1, -1): 0}
+    source = SpeedBinModelSource(candidate.books[-1], (1.,), candidate._restored_bins, -1)
+    assert not source.snapshot().trusted(.75)
+    assert source.reference(.75) is None
+    assert source.global_reference() is None

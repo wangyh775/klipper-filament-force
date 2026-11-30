@@ -68,8 +68,13 @@ def decode_snapshot(
         return SnapshotLoadResult("invalid", {}, "missing schema version")
     if data["version"] != SCHEMA_VERSION:
         return SnapshotLoadResult("incompatible", {}, "schema version changed")
+    load_state = "loaded"
     if data.get("fingerprint") != fingerprint:
-        return SnapshotLoadResult("incompatible", {}, "model profile or configuration changed")
+        legacy = {key: value for key, value in fingerprint.items() if key != "tare_strategy"}
+        if "tare_strategy" not in fingerprint or data.get("fingerprint") != legacy:
+            return SnapshotLoadResult("incompatible", {}, "model profile or configuration changed")
+        # The host quarantines every restored bin until live printing validates it.
+        load_state = "legacy_tare"
     tools = data.get("tools")
     if not isinstance(tools, dict) or len(tools) > MAX_TOOLS:
         return SnapshotLoadResult("invalid", {}, "invalid tool model collection")
@@ -109,5 +114,5 @@ def decode_snapshot(
             saved_at = None
     else:
         saved_at = None
-    return SnapshotLoadResult("loaded", result, saved_at=saved_at)
+    return SnapshotLoadResult(load_state, result, saved_at=saved_at)
 
