@@ -38,8 +38,9 @@ def stage_correction(owned: ZOwnership, states: Any, old_state: object,
 
 def commit_correction(owned: ZOwnership, ctl: FirstLayerZControl,
                       origin: Callable[[], float | None], now: Callable[[], float]) -> None:
+    step = owned.staged_step
     owned.commit(origin())
-    ctl.record_adjustment(now())
+    ctl.record_adjustment(now(), step)
 
 
 def reconcile_correction(owned: ZOwnership, ctl: FirstLayerZControl, states: Any,
@@ -49,8 +50,9 @@ def reconcile_correction(owned: ZOwnership, ctl: FirstLayerZControl, states: Any
         try:
             actual = origin()
             if owned.matches_expected(actual):
+                step = owned.staged_step
                 owned.commit(actual)
-                ctl.record_adjustment(now())
+                ctl.record_adjustment(now(), step)
             elif (owned.matches_before(actual) and isinstance(states, dict)
                   and (states.get("PAUSE_STATE") is updated
                        or states.get("PAUSE_STATE") is old_state)):

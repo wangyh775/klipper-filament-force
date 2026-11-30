@@ -70,10 +70,11 @@ class FirstLayerZControl:
             return None
         return step
 
-    def record_adjustment(self, now: float) -> None:
+    def record_adjustment(self, now: float, step_mm: float | None = None) -> None:
         """Commit only after the Z-adjust G-code succeeded."""
         self.adjustments += 1
-        self.applied_mm = round(self.applied_mm + self.step_mm, 6)
+        self.applied_mm = round(self.applied_mm + (
+            self.step_mm if step_mm is None else step_mm), 6)
         self.last_adjusted_at = now
 
     def reset(self) -> None:

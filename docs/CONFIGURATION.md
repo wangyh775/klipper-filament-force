@@ -68,7 +68,6 @@ For the v0.2 framework integrated via PR #6/#7. Values below are source defaults
 | diagnostic_max_extrusion | 0 | Single native G1 distance, mm, 0–100; zero refuses motion |
 | diagnostic_timeout | 60 | Evidence deadline, s; not a motion cancellation timer |
 | diagnostic_healthy_windows | 3 | Consecutive trusted healthy windows |
-| diagnostic_force_limit | 0 | Inherit primary limit; positive override may only tighten it |
 
 Old pulse/min/max/baseline-span and max-pending options are accepted for migration
 but do not select continuous diagnostic scoring. diagnostic_max_sample_gap_s
@@ -94,12 +93,14 @@ force_limit: 4000.0
 dwell_s: 0.15
 
 [filament_force_strategy statistical_force]
+statistical_strategy: statistical_force
 high_sigma: 4.0
 confirm_windows: 3
 
 [filament_force_model speed_bin]
 history_n: 16
 min_learn_windows: 5
+learn_from_layer: 2
 persistence: True
 
 [filament_force_diagnostic]
@@ -111,25 +112,18 @@ extrusion_distance: 0
 timeout: 60.0
 healthy_windows: 3
 
-[filament_force_diagnostic_strategy absolute_force]
-force_limit: 0
-
-[filament_force_diagnostic_strategy statistical_force]
-confirm_windows: 3
-
 [filament_force_recovery]
 auto_resume_enabled: False
 first_layer_z_enabled: False
+z_adjust_first_layers: 1
+first_layer_z_step: 0.05
+first_layer_z_max_total: 0.15
+z_adjust_statistical_strategy: force_error
 ```
 
-Do not duplicate a flat option in a scoped section. Remove the old entry when
-moving it. Omitted diagnostic statistical options inherit current primary
-values; supported overrides: high_sigma, min_delta_g, confirm_windows,
-recover_windows, max_gap_s, drop_ratio, runout_max_level_g, trip_high.
-Optional diagnostic dwell_s may only tighten the primary dwell. Signal
-extraction and learned model parameters remain shared. Equivalent effective
-primary values preserve the old model fingerprint. Force calibration saves to
-the configured primary force-limit location.
+Move options out of the flat section when using a scoped section. Free-air diagnosis shares the printing detector's force limit, dwell, statistical strategy and confirmation settings. The defaults need three valid 7 mm windows, or at least 21 mm of usable filament travel. An old diagnostic strategy setting is accepted when it matches the primary detector. A legacy zero force limit inherits the primary limit.
+
+`learn_from_layer` defaults to 2 and includes layer 2. Unknown-layer or mixed-layer windows can still score against the existing model. Those windows cannot train it.
 
 ### Hot tare
 
@@ -149,19 +143,19 @@ the configured primary force-limit location.
 |---|---|---|---|---|
 | `auto_resume_enabled` | `False` | bool | Opt-in automatic resume; require validated hardware and hooks. | — |
 | `auto_resume_max_attempts` | `2` | count; 1–5 | Consecutive ordinary automatic retry budget. | — |
-| `auto_resume_job_max_attempts` | `10` | count; 1–100 | Total automatic attempts per job including first-layer attempts. | — |
+| `auto_resume_job_max_attempts` | `10` | count; 1–100 | Total automatic attempts per job. | — |
 | `auto_resume_reset_s` | `60.0` | s; >0 | Sustained healthy observed printing to reset consecutive budget. | — |
 | `auto_resume_verify_windows` | `3` | count; ≥1 | Healthy windows required for ordinary recovery. | — |
 | `recovery_verify_timeout` | `60.0` | s; >0 | Verification deadline. | — |
-| `first_layer_z_enabled` | `False` | bool | Opt-in layer-1 fixed-step correction. | — |
-| `first_layer_z_step` | `0.02` | mm; >0 and ≤0.05 | Positive increment; verify machine gap direction. | — |
+| `first_layer_z_enabled` | `False` | bool | Enable online Z correction in the first N layers. | — |
+| `first_layer_z_step` | `0.05` | mm; >0 and ≤0.05 | Positive fixed correction step. | — |
 | `first_layer_z_max_adjustments` | `3` | count; 1–10 | Maximum adjustment count. | — |
-| `first_layer_z_max_total` | `0.06` | mm; >0 and ≤0.2 | Cumulative compensation budget. | — |
+| `first_layer_z_max_total` | `0.15` | mm; >0 and ≤0.2 | Cumulative compensation budget. | — |
 | `first_layer_z_cooldown_s` | `10.0` | s; ≥0 | Minimum time between corrections. | — |
-| `first_layer_z_max_height` | `0.60` | mm; >0 | Maximum Z for first-layer eligibility. | — |
-| `first_layer_z_max_force` | `2000.0` | g; >0 | Force eligibility cap; validate device-specific value. | — |
-| `first_layer_verify_windows` | `2` | count; ≥1 | Healthy windows required after first-layer correction. | — |
-| `first_layer_min_improvement` | `0.15` | ratio; >0 and ≤1 | Required normalized high-force improvement for retry. | — |
+| `first_layer_z_max_height` | unset | mm; >0 | Optional additional G-code Z ceiling. | — |
+| `z_adjust_first_layers` | `1` | layers; ≥1 | Number of eligible layers starting at layer 1. | — |
+| `z_adjust_statistical_strategy` | `force_error` | `force_error` / `fixed` | Selects statistical-HIGH response. Absolute force always uses the fixed step. | — |
+| `z_adjust_force_slope_g_per_mm` | unset | g/mm; >0 | Measured force-to-gap slope for force-error correction. | — |
 | `z_ownership_file` | `~/printer_data/config/filament_force_z_ownership.json` | path | Separate coordinate ledger; never discard unresolved ownership. | — |
 
 ## Active spike test and event API

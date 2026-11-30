@@ -35,6 +35,7 @@ class PrintExtrusionGuard:
     def __init__(self, host: FilamentForce) -> None:
         self.host = host
         self.stats = cast(Any, host.printer.lookup_object("print_stats"))
+        self.toolhead = cast(Any, host.printer.lookup_object("toolhead", None))
         move = cast(Any, host.printer.lookup_object("gcode_move"))
         self.downstream = move.set_move_transform(self, force=True)
 
@@ -53,6 +54,10 @@ class PrintExtrusionGuard:
                         "filament_force: print requires a qualified tare before extrusion; "
                         "call FILAMENT_FORCE_TARE CONFIRM=1 from PRINT_START")
                 host._seen_forward_e = True
+            layers = getattr(host, "_layers", None)
+            register = getattr(self.toolhead, "register_lookahead_callback", None)
+            if layers is not None and register is not None:
+                layers.mark(self.stats.info_current_layer, register)
         self.downstream.move(position, speed)
 
 

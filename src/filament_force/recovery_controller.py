@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 from . import force_model
 from .band_detection import AnomalyKind, score_level
 from .detection_pipeline import ToolForceBook
@@ -13,7 +13,6 @@ from .band_detection import TripKind
 from .free_air import FreeAirDiagnostic
 from .pause import MonitorTemplate
 from .recovery import ForceReference, RecoveryState
-from .z_transaction import prepare_correction, stage_correction, commit_correction, reconcile_correction
 
 if TYPE_CHECKING:
     from .filament_force import FilamentForce
@@ -137,9 +136,7 @@ def _qualify_resume_baseline(self: FilamentForce, generation: int) -> float:
 
 
 def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
-    ctl = self.first_layer
     recovery = self._recovery
-    first = self._incident_layer == 1
     if (
         not self.auto_resume_enabled or not self._incident_recoverable
         or self._incident_layer is None or not self.enabled or self.suppress
@@ -150,6 +147,9 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
         or self._z_ownership.cleanup_pending
     ):
         self.gcode.respond_info("filament_force: auto resume unavailable; remains paused")
+        return
+    if self._incident_layer <= getattr(self, "z_adjust_first_layers", 1):
+        self._fail_recovery("early-layer fault requires manual recovery after floating diagnosis")
         return
     tool = self.actions.pending_tool
     key = tool if tool >= 0 else -1
@@ -162,45 +162,14 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
     if ref is None:
         self._fail_recovery("missing learned reference")
         return
-    now = self.reactor.monotonic()
-    step = 0.0
-    if first:
-        selected = ctl.recovery_step(
-            first_layer_confirmed=self._diag_first_layer, now=now,
-            max_total_mm=self.first_layer_z_max_total,
-            pulse_means_g=[p.mean_g for p in self._diag.pulses])
-        if selected is None:
-            self._fail_recovery("first-layer adjustment gate refused")
-            return
-        step = selected
-    elif recovery.ordinary_attempts >= self.auto_resume_max_attempts:
+    if recovery.ordinary_attempts >= self.auto_resume_max_attempts:
         self._fail_recovery("automatic resume budget exhausted")
         return
     if self._recovery_total >= self.auto_resume_job_max_attempts:
         self._fail_recovery("job automatic recovery budget exhausted")
         return
-    # Require a qualified resume template. For Z correction, shift the
-    # PAUSE_STATE that Kalico actually restores, rather than the current
-    # parked coordinate system (which RESTORE_GCODE_STATE would overwrite).
-    move = cast(Any, self.printer.lookup_object("gcode_move", None))
-    states = getattr(move, "saved_states", None)
-    old_state = states.get("PAUSE_STATE") if isinstance(states, dict) else None
-    expected_origin: float | None = None
-    updated: dict[str, object] | None = None
-    if step:
-        try:
-            def limits() -> tuple[float, float]:
-                th = self.printer.lookup_object("toolhead")
-                status = th.get_status(now)
-                return status["axis_minimum"].z, status["axis_maximum"].z
-            updated, expected_origin = prepare_correction(
-                old_state, step, position=self._first_layer_z_position, limits=limits)
-        except Exception:
-            self._fail_recovery("incompatible or unsafe PAUSE_STATE")
-            logging.exception("filament_force cannot shift pause state")
-            return
     recovery.state = RecoveryState.RESUMING
-    recovery.record_auto_attempt(first=first)
+    recovery.record_auto_attempt(first=False)
     self._recovery_total += 1
     self._reset_stability()
     recovery.before_z = (ref.score(self._incident_force).z_score
@@ -216,9 +185,6 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
         baseline = self._qualify_resume_baseline(generation)
         if not self._force_ref_locked or self._force_ref != baseline:
             raise RuntimeError("job tare changed during resume preparation")
-        if updated is not None:
-            stage_correction(self._z_ownership, states, old_state, updated,
-                             expected_origin, step, self._current_z_origin)
         book.clear_streaks()
         self._window.reset()
         self._unretract_remaining = 0.0
@@ -237,16 +203,11 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
         if not acknowledged:
             raise RuntimeError("resume not acknowledged")
         self._acknowledge_fault_resume("automatic")
-        if expected_origin is not None:
-            commit_correction(self._z_ownership, ctl, self._current_z_origin,
-                              self.reactor.monotonic)
         # Discard resume-macro motion from statistical windows, not the
         # qualified tare or hard-force dwell.
         self._window.reset()
         self._last_e_pos = self._last_e_time = None
         recovery.start_verification(self.reactor.monotonic(), self.recovery_verify_timeout)
-        if step:
-            self._publish_event("z_adjusted", step_mm=step, total_mm=ctl.applied_mm)
         self._publish_event("recovery_started", attempts=recovery.attempts,
                             incident_attempts=recovery.incident_attempts,
                             ordinary_attempts=recovery.ordinary_attempts,
@@ -258,10 +219,6 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
         logging.exception("filament_force automatic resume failed")
         if generation != self._diag_generation:
             return
-        # Resolve a staged correction only from observed coordinates and
-        # the actual saved state. Ambiguity requires manual reconciliation.
-        reconcile_correction(self._z_ownership, ctl, states, old_state, updated,
-                             self._current_z_origin, self.reactor.monotonic)
         self._pause_recovery("resume failed", tool, target)
 
 
@@ -316,8 +273,7 @@ def _verify_recovery_window(self: FilamentForce, book: ToolForceBook,
         )
         if low.kind is AnomalyKind.LOW:
             band = low
-    first = self._incident_layer == 1
-    needed = self.first_layer_verify_windows if first else self.auto_resume_verify_windows
+    needed = self.auto_resume_verify_windows
     recovery = self._recovery
     before = recovery.before_z
     if recovery.observe(band, needed, eventtime=eventtime, max_gap_s=self.confirm_max_gap_s):
@@ -337,12 +293,7 @@ def _verify_recovery_window(self: FilamentForce, book: ToolForceBook,
     generation = self._diag_generation
     can_retry = (
         band.kind is AnomalyKind.HIGH
-        and (not first or (bin_i == force_model.speed_bin_index(self._incident_speed, self.speed_bin_edges)
-                           and self._incident_speed > 0
-                           and abs(speed - self._incident_speed) <= 0.2 * self._incident_speed
-                           and recovery.improved(band.z_score, self.first_layer_min_improvement)))
-        and (self.first_layer.adjustments < self.first_layer.max_adjustments if first
-             else recovery.ordinary_attempts < self.auto_resume_max_attempts)
+        and recovery.ordinary_attempts < self.auto_resume_max_attempts
         and self._recovery_total < self.auto_resume_job_max_attempts
     )
     if can_retry:

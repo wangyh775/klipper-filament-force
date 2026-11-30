@@ -1,7 +1,54 @@
-"""Internal immutable window context. Optional future observations are unknown.
-No new sampling, learning gates or motion inference are introduced.
-"""
+"""Print-time layer boundaries and immutable detector context."""
+from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
+from math import isfinite
+
+
+class LayerTimeline:
+    """Map sensor time to the layer of the executed, rather than parsed, move."""
+
+    def __init__(self) -> None:
+        self._boundaries: deque[tuple[float, int | None]] = deque(maxlen=512)
+        self._previous: int | None = None
+        self._marked = False
+        self._job = 0
+
+    def clear(self) -> None:
+        self._job += 1
+        self._previous = None
+        self._marked = False
+        self._boundaries.clear()
+
+    def mark(self, layer: object, register: Callable[[Callable[[float], None]], None]) -> None:
+        current = layer if type(layer) is int and layer > 0 else None
+        if self._marked and current == self._previous:
+            return
+        self._marked = True
+        self._previous = current
+        job = self._job
+
+        def boundary(print_time: float) -> None:
+            if job == self._job and isfinite(print_time):
+                self._boundaries.append((print_time, current))
+
+        register(boundary)
+
+    @property
+    def queued_layer(self) -> int | None:
+        return self._previous
+
+    def at(self, print_time: float) -> int | None:
+        for boundary, layer in reversed(self._boundaries):
+            if boundary <= print_time:
+                return layer
+        return None
+
+    def window(self, start: float, end: float) -> int | None:
+        layer = self.at(start)
+        if layer == self.at(end) and not any(start < t <= end for t, _ in self._boundaries):
+            return layer
+        return None
 
 
 @dataclass(frozen=True)
@@ -17,3 +64,4 @@ class OperatingContext:
     extrusion_acceleration: float | None = None
     corner_angle: float | None = None
     nozzle_temperature: float | None = None
+    learning_allowed: bool = True

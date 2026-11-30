@@ -181,7 +181,7 @@ independently. See [recovery design](docs/diagnostic-recovery.md).
 
 Enable `diagnostic_enabled: True` only after qualifying the entire configured
 `diagnostic_max_extrusion` (mm of filament) for worst-case remaining motion.
-The diagnostic force limit inherits the primary limit unless tightened. Manually park and run:
+The diagnostic uses the same force and statistical rules as printing. Manually park and run:
 
 ```gcode
 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1
@@ -217,7 +217,7 @@ timeout: 60.0
 ```
 
 See [configuration reference](docs/CONFIGURATION.md) for signal, strategy,
-model, recovery and diagnostic-only overrides. Unknown/untrusted models,
+model, recovery and diagnosis settings. Unknown/untrusted models,
 insufficient or invalid evidence, low force and force trips cannot authorize
 automatic recovery.
 
@@ -276,35 +276,22 @@ FILAMENT_FORCE_SUPPRESS_END
 
 Use `FILAMENT_FORCE_RESUME` for acknowledged module-owned fault pauses after resolving the cause. Use native RESUME for ordinary pauses. The optional `FILAMENT_FORCE_RESUME_ACTION` or existing `resume_gcode` must call the underlying native recovery path, not the lifecycle command itself. Do not route native RESUME back into FILAMENT_FORCE_RESUME if the default action calls it; this creates recursion. See [pause/resume interface](docs/pause-resume.md).
 
-## Experimental first-layer Z correction (opt-in)
+## Online Z correction (opt-in)
 
-With diagnostic and automatic recovery enabled, a normal matched
-free-air diagnosis on explicit slicer layer 1 (and homed valid Z)
-can authorize one positive gap increment. Default 0.02 mm, at most
-three steps and 0.06 mm total. The plugin shifts a compatible Kalico
-`PAUSE_STATE` Z coordinate, base position and homing origin together,
-rather than issuing an offset which the subsequent RESUME would undo.
-This depends on the Kalico saved-state implementation and a tested
-resume template that restores PAUSE_STATE; do not enable with an
-incompatible custom resume path. Check the offset sign and bed mesh
-on the actual machine. The plugin checks the restored origin after
-resume and pauses on mismatch.
+Enable online correction with `first_layer_z_enabled`. `z_adjust_first_layers`
+sets the number of eligible layers starting at layer 1. Before pausing, a
+confirmed absolute-force trip uses a fixed increment (default +0.05 mm).
+A confirmed statistical HIGH uses the measured force-to-gap slope with the
+same-speed expected force, or the optional fixed strategy. Both share
+three steps and +0.15 mm per job by default. Step size is capped at +0.05 mm.
 
-The next valid printing windows are compared to the unchanged learned
-reference. Default: two healthy windows for first-layer correction,
-three for ordinary resume, with a 60 s verification timeout. A repeated
-HIGH can permit another diagnosis only with remaining budget and
-(for first layer) at least 15% reduction in normalized high-force
-deviation; a hard-force peak is not directly comparable to a window
-mean, so a hard-trip recovery cannot infer a repeat-adjustment improvement.
-A failed verification stays paused. No automatic PA changes.
-
-A job owns only its applied Z increments. Terminal callbacks attempt
-to subtract the owned correction only when the observed origin still
-matches and no new job has started; otherwise a manual-check message
-is issued. Confirm the offset after a cancelled or failed print. A
-firmware crash cannot guarantee cleanup. This is experimental and not
-yet validated on hardware.
+After the scheduled Z move completes, the next printing samples are scored
+with the existing detector. Its statistical window and confirmation defaults
+remain 7 mm and three consecutive HIGH windows. The job tare and learned
+reference are retained. With no correction available, a confirmed jam follows
+the fault-pause and free-air diagnostic path. This path keeps early-layer jobs
+paused for manual recovery after diagnosis. The plugin verifies ownership and
+only removes its own offsets at job end when the origin still matches.
 
 ## Spike check
 

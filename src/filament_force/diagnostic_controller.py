@@ -12,7 +12,7 @@ from .continuous_diagnostic import ContinuousEvidence, run_native_extrusion, val
 from .strategies import (DetectorSession, AbsoluteForceConfig, make_absolute,
                          make_speed_bin_source, make_statistical, WindowStrategyGroup)
 from .signal_core import EWindowAccumulator
-from .section_config import diagnostic_statistical
+from .section_config import primary_statistical
 from .events import EventJournal
 from .free_air import Diagnosis, FreeAirDiagnostic
 from .recovery import RecoveryState
@@ -83,8 +83,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         or self._diag_trip_source not in ("band", "hard", "model_validation")
     ):
         raise gcmd.error("filament_force: diagnosis unavailable or already attempted")
-    limit = min(self.diagnostic_limit if self.diagnostic_limit > 0 else self.oh_shit_force,
-                self.oh_shit_force)
+    limit = self.oh_shit_force
+    stats_config = primary_statistical(self)
     generation = self._diag_generation
     if not self._diagnostic_ready(generation):
         detail = "Requires paused jam, same active tool and original hotend temperature"
@@ -105,8 +105,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     distance = math.floor(self.diagnostic_max_extrusion * 1e6) / 1e6
     try:
         validate_extrusion(distance, speed, self.diagnostic_timeout,
-                           self.detection_length * max(getattr(self, "_diagnostic_overrides", {}).get("confirm_windows", self.confirm_windows),
-                                                       self.diagnostic_healthy_windows))
+                           self.detection_length * max(stats_config.confirm_windows,
+                                                      self.diagnostic_healthy_windows))
     except ValueError as exc:
         _diagnosis_preflight_failed(self, generation, "diagnostic_distance_unqualified", str(exc))
         raise gcmd.error(str(exc))
@@ -143,13 +143,13 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     except Exception as exc:
         _diagnosis_preflight_failed(self, generation, "diagnostic_preflight_failed", str(exc))
         raise gcmd.error(str(exc))
-    stats_config = diagnostic_statistical(self)
-    dwell = min(self.jam_dwell_s, getattr(self, "_diagnostic_dwell", None) or self.jam_dwell_s)
     session = DetectorSession(reference,
         EWindowAccumulator(self.detection_length, self.rolling_window),
-        make_absolute(AbsoluteForceConfig(limit, dwell,
+        make_absolute(AbsoluteForceConfig(limit, self.jam_dwell_s,
                                           self.window_max_sample_gap_s)),
-        WindowStrategyGroup((make_statistical(source, stats_config, allow_learning=False),)),
+        WindowStrategyGroup((make_statistical(
+            source, stats_config, allow_learning=False,
+            name=getattr(self, "statistical_strategy", "statistical_force")),)),
         key, self.window_min_samples, self.window_max_sample_gap_s,
         self.poll_interval + self.sample_max_age_s, self.diagnostic_healthy_windows,
         max_window_gap_s=stats_config.max_gap_s)

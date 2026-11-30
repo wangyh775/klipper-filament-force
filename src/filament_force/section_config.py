@@ -1,7 +1,6 @@
 """Route existing options to optional typed CFG sections without changing defaults."""
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 
 from .strategies import StatisticalConfig
@@ -17,10 +16,11 @@ GROUPS = {
         "idle_reset_s", "min_learn_s")},
     "strategy absolute_force": {"oh_shit_force": "force_limit", "jam_dwell_s": "dwell_s"},
     "strategy statistical_force": {k: k for k in (
-        "high_sigma", "min_delta_g", "sigma_jam", "confirm_windows",
+        "statistical_strategy", "high_sigma", "min_delta_g", "sigma_jam", "confirm_windows",
         "recover_windows", "confirm_max_gap_s", "drop_ratio", "runout_max_level_g")},
     "model speed_bin": {"speed_bins": "speed_bins", "history_n": "history_n",
-        "min_learn_windows": "min_learn_windows", "model_persistence": "persistence",
+        "min_learn_windows": "min_learn_windows", "learn_from_layer": "learn_from_layer",
+        "model_persistence": "persistence",
         "model_file": "file", "model_profile": "profile", "model_save_interval": "save_interval"},
     "diagnostic": {"diagnostic_enabled": "enabled", "diagnostic_auto": "auto",
         "diagnostic_match_speed": "match_speed", "diagnostic_speed": "speed",
@@ -33,7 +33,8 @@ GROUPS = {
         "first_layer_z_enabled", "first_layer_z_step", "first_layer_z_max_adjustments",
         "first_layer_z_cooldown_s", "first_layer_z_max_height", "first_layer_z_max_force",
         "first_layer_z_max_total", "first_layer_verify_windows", "first_layer_min_improvement",
-        "z_ownership_file")},
+        "z_ownership_file", "z_adjust_first_layers", "z_adjust_statistical_strategy",
+        "z_adjust_force_slope_g_per_mm")},
 }
 
 
@@ -74,7 +75,7 @@ class SectionConfig:
 
 
 def diagnostic_overrides(config: Any) -> tuple[dict[str, Any], float | None]:
-    """Overrides are independent; unspecified fields inherit live primary values."""
+    """Read legacy options so conflicting diagnosis settings can be reported."""
     result: dict[str, Any] = {}
     name = "filament_force_diagnostic_strategy statistical_force"
     if config.has_section(name):
@@ -110,5 +111,12 @@ def primary_statistical(host: Any) -> StatisticalConfig:
         trip_high=host.sigma_jam, max_gap_s=host.confirm_max_gap_s)
 
 
-def diagnostic_statistical(host: Any) -> StatisticalConfig:
-    return replace(primary_statistical(host), **getattr(host, "_diagnostic_overrides", {}))
+def validate_shared_diagnostic(host: Any, config: Any,
+                               overrides: dict[str, Any], dwell: float | None) -> None:
+    primary = primary_statistical(host)
+    if (host.diagnostic_limit not in (0, host.oh_shit_force)
+            or dwell not in (None, host.jam_dwell_s)
+            or any(getattr(primary, key) != value for key, value in overrides.items())):
+        raise config.error(
+            "filament_force: printing and floating detection share thresholds and confirmation; "
+            "remove differing diagnostic strategy settings")

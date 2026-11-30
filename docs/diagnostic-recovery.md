@@ -18,25 +18,13 @@ The first strategy must return with the nozzle clear of the bed and print, all a
 
 ```mermaid
 flowchart TD
- A["HIGH / hard force / model mismatch"] --> B["Acknowledge fault pause"]
- B --> C{"Explicit safe clearance?"}
- C -->|no| X["Stay paused; inspect"]
- C -->|yes| D["Inherited tare and one native G1"]
- D --> E{"Diagnosis"}
- E -->|repeated high| F["CONFIRMED_JAM"]
- F --> X
- E -->|low, mixed, missing, cap| X
- E -->|flow compatible| G{"Recovery authorized and all gates passed?"}
- G -->|no| X
- G -->|yes| H{"Explicit layer 1?"}
- H -->|yes| I["Bounded Z transaction"]
- H -->|other known layer| J["No Z change"]
- I --> K["Resume and acknowledge"]
- J --> K
- K --> L["Freeze learning; verify healthy windows"]
- L -->|pass| M["MONITORING"]
- L -->|fail| X
- L -->|bounded retry| B
+ A["Confirmed print jam"] --> B{"Eligible early-layer correction?"}
+ B -->|yes| C["Apply online Z correction"]
+ C --> D["Detect again after execution"]
+ B -->|no| E["Pause and verify clearance"]
+ E --> F{"Same detector in free air"}
+ F -->|abnormal or insufficient| G["Stay paused"]
+ F -->|compatible| H["Check layer and recovery eligibility"]
 ```
 
 
@@ -60,11 +48,16 @@ window before authorizing recovery. An abnormal or unqualified tail keeps the
 job paused. Failed automatic verification preserves a valid job tare so the
 operator can still perform a supervised manual recovery.
 
-## Recovery
+## Online Z correction and recovery
 
-Layer 1: small positive Z gap increments (default 0.02 mm), maximum three and 0.06 mm total, cooldown and explicit homing/layer checks. After each successful resume compare the normalized excess force against the frozen reference. Stop when the required healthy windows arrive; retry only when there is a demonstrable improvement (initial experimental target 15%) and remaining budget. If there is no improvement, or a hard limit or low-force event during verification, remain paused.
-
-Non-first layer: no Z correction; allow bounded automatic resume after a normal diagnostic, and verify subsequent windows. PA transients, acceleration and flow capability can cause apparent jams; do not automatically change these settings. Automatic resumption is opt-in. A custom resume integration is required where stock PAUSE/RESUME state restoration would overwrite Z offsets. Never guess a printer's safe park, clearance, motion path, offset sign or extrusion-flow evidence.
+In the first N layers, sustained absolute force uses the fixed step.
+Statistical HIGH can select force-error or fixed correction. The default
+fixed step and per-step cap are +0.05 mm. Both paths share three corrections
+and +0.15 mm per job. Once the queued offset has executed, the existing
+printing detector collects new evidence. A further jam with no remaining
+correction goes to fault pause. The subsequent floating diagnosis uses the
+same thresholds and confirmation rules with a frozen model. Early-layer
+faults wait for manual recovery. Later layers may use opt-in automatic resume.
 
 ## Validation
 
@@ -72,18 +65,9 @@ Test both original trip sources, both strategy hooks, missing clearance, no lear
 
 Reset the consecutive retry budget after a sustained healthy run (default 60 s), retaining a separate per-job total. See [event protocol](events.md).
 
-## Z transaction
+## Z correction transaction
 
-```mermaid
-flowchart TD
- A["Check PAUSE_STATE and Z limits"] --> B["Persist correction intent"]
- B --> C["Stage corrected coordinates"]
- C --> D["Execute resume; read actual origin"]
- D -->|expected origin| E["Commit ledger and counters"]
- D -->|old origin and unchanged state| F["Rollback"]
- D -->|ambiguous| G["Uncertain: manual reconciliation"]
-```
-
-[Configuration](CONFIGURATION.md) · [Diagnosis](diagnostic-recovery.md) · [Architecture](algorithm-boundaries.md) · [H validation](H_VALIDATION.md)
-
-For physical interpretation, continuous diagnosis details and detailed gates, see [Recovery handbook](RECOVERY.md).
+Check the layer, homing and Z limits before journaling intent. Submit the
+native `SET_GCODE_OFFSET`, verify the origin, and commit once the motion clock
+reaches the end of that move. Preserve an unresolved ledger on ambiguity.
+Job cleanup subtracts only the owned offset when the origin still matches.

@@ -114,9 +114,6 @@ extrusion_distance: 0
 healthy_windows: 3
 timeout: 60.0
 
-[filament_force_diagnostic_strategy absolute_force]
-force_limit: 0
-
 [filament_force_recovery]
 auto_resume_enabled: False
 first_layer_z_enabled: False
@@ -128,17 +125,19 @@ first_layer_z_enabled: False
 力上限为 0 表示继承首次检测阈值。诊断继承打印任务的软件去皮及共享
 模型，独立计算窗口，不学习。正常受力不证明真实出料。超限即时发布
 事件并禁止自动恢复；普通 PAUSE 无法可靠撤销已提交的 G1，剩余距离
-仍可能执行。首层 Z 补偿关闭时保持暂停。
+仍可能执行。浮空诊断复用打印检测规则，默认 7 mm/窗口、连续 3 个高力窗口。
 
 详见[配置参数参考](docs/CONFIGURATION.zh-CN.md)。
 
 人工确认喷嘴安全浮空后执行 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1。自动诊断仅在经过验证的准备宏执行 M400 后显式调用 FILAMENT_FORCE_DIAG_READY CLEARANCE=1 时授权，默认宏不移动、不授权。人工命令默认只诊断；RECOVER=1 才请求恢复。
 
-## 自动恢复与首层补偿
+## 在线 Z 补偿与自动恢复
 
-自动恢复需显式启用、明确层数、匹配可信模型、同一工具和温度，以及实测兼容的 resume_gcode 或自定义 RESUME_ACTION。非首层诊断正常可有限恢复，不改 Z；首层则需单独启用 first_layer_z_enabled。每次补偿默认 0.02 mm，最多三次且累计不超过 0.06 mm。修改兼容 Kalico PAUSE_STATE 的 Z 基准与恢复位置，避免被 RESUME 覆盖，恢复后检查实际偏移。仅在确认打印机正方向增加喷嘴间隙、运动路径安全且恢复宏兼容时启用。
+用 `first_layer_z_enabled` 启用在线补偿。 `z_adjust_first_layers` 配置从第 1 层起允许补偿的层数。绝对力持续超限用固定步长，默认 +0.05 mm。统计高力默认按实际力与同速度组期望力的差值及实测力–间隙斜率计算，也可选固定步长。默认单任务共用 3 次、累计 +0.15 mm，每次最多 +0.05 mm。
 
-恢复后冻结正常模型，首层默认两个健康窗口，非首层三个健康窗口；60 秒超时暂停。首层若高力持续且归一化异常改善至少 15%，可有限重试；严重超限、低力或无改善时暂停。绝对峰值和窗口均值不直接比较改善率。结束时尝试只撤销本任务的补偿，异常关机或宏改变偏移时需人工检查。不会自动修改 PA。
+Z 运动到达计划执行时间、偏移核对成功后，按原规则重新检测。默认每窗口 7 mm、连续 3 个有效高力窗口。保留本次去皮和模型。无可用补偿时，确认堵头就暂停做浮空诊断，前 N 层故障诊断后由人工恢复。任务结束且原点相符时，插件只撤销它施加的偏移。
+
+后续层的自动恢复须显式启用，并满足同工具、同温度、可信模型及已验证恢复宏的条件。
 
 ## 换刀与主动耗材检查
 

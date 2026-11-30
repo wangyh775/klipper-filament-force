@@ -68,7 +68,6 @@
 | diagnostic_max_extrusion | 0 | 单条原生 G1 挤出距离 mm，0–100；0 禁止运动 |
 | diagnostic_timeout | 60 | 证据时间上限 s，不是运动取消定时器 |
 | diagnostic_healthy_windows | 3 | 连续可信健康窗口数 |
-| diagnostic_force_limit | 0 | 继承首次检测阈值；正数只能收紧 |
 
 旧脉冲、人工上下限、诊断基准跨度及待执行量参数仅兼容读取，
 不再用于连续诊断评分。diagnostic_max_sample_gap_s 与
@@ -93,12 +92,14 @@ force_limit: 4000.0
 dwell_s: 0.15
 
 [filament_force_strategy statistical_force]
+statistical_strategy: statistical_force
 high_sigma: 4.0
 confirm_windows: 3
 
 [filament_force_model speed_bin]
 history_n: 16
 min_learn_windows: 5
+learn_from_layer: 2
 persistence: True
 
 [filament_force_diagnostic]
@@ -110,22 +111,18 @@ extrusion_distance: 0
 timeout: 60.0
 healthy_windows: 3
 
-[filament_force_diagnostic_strategy absolute_force]
-force_limit: 0
-
-[filament_force_diagnostic_strategy statistical_force]
-confirm_windows: 3
-
 [filament_force_recovery]
 auto_resume_enabled: False
 first_layer_z_enabled: False
+z_adjust_first_layers: 1
+first_layer_z_step: 0.05
+first_layer_z_max_total: 0.15
+z_adjust_statistical_strategy: force_error
 ```
 
-迁移时删除主段中对应旧参数，不允许重复设置。未覆盖的诊断统计参数
-继承当前首次检测配置；可覆盖 high_sigma、min_delta_g、confirm_windows、
-recover_windows、max_gap_s、drop_ratio、runout_max_level_g、trip_high。
-诊断 dwell_s 可单独收紧，不得放宽基础保护。特征计算及模型设置共享。
-首次检测有效参数不变时保留旧模型指纹；超限标定写回对应配置位置。
+迁移时移除主段中对应旧参数，避免重复设置。浮空诊断复用打印检测的绝对力阈值、持续时间、统计策略和确认参数。默认需要三个 7 mm 的有效窗口，名义进给至少 21 mm。旧诊断策略配置只有与主策略一致时才可继续读取，原诊断力限制为 0 表示继承主阈值。
+
+`learn_from_layer` 默认为 2，包含第 2 层。缺少可信层号和跨层窗口只用于检测，已有可信模型可用于前几层。
 
 ### 热态去皮
 
@@ -143,19 +140,19 @@ recover_windows、max_gap_s、drop_ratio、runout_max_level_g、trip_high。
 |---|---|---|---|---|
 | `auto_resume_enabled` | `False` | bool | 自动恢复显式启用，须验证硬件和宏。 | — |
 | `auto_resume_max_attempts` | `2` | count; 1–5 | 普通自动恢复连续重试预算。 | — |
-| `auto_resume_job_max_attempts` | `10` | count; 1–100 | 单任务累计自动恢复预算，含首层。 | — |
+| `auto_resume_job_max_attempts` | `10` | count; 1–100 | 单任务累计自动恢复预算。 | — |
 | `auto_resume_reset_s` | `60.0` | s; >0 | 持续健康检测时间达到后重置连续预算。 | — |
 | `auto_resume_verify_windows` | `3` | count; ≥1 | 普通恢复验证所需健康窗口。 | — |
 | `recovery_verify_timeout` | `60.0` | s; >0 | 恢复验证超时。 | — |
-| `first_layer_z_enabled` | `False` | bool | 显式开启首层固定步长补偿。 | — |
-| `first_layer_z_step` | `0.02` | mm; >0 and ≤0.05 | 正向补偿量，须验证真实间隙方向。 | — |
+| `first_layer_z_enabled` | `False` | bool | 启用前 N 层在线 Z 补偿。 | — |
+| `first_layer_z_step` | `0.05` | mm; >0 and ≤0.05 | 固定正向补偿量。 | — |
 | `first_layer_z_max_adjustments` | `3` | count; 1–10 | 最大补偿次数。 | — |
-| `first_layer_z_max_total` | `0.06` | mm; >0 and ≤0.2 | 累计补偿量上限。 | — |
+| `first_layer_z_max_total` | `0.15` | mm; >0 and ≤0.2 | 累计补偿量上限。 | — |
 | `first_layer_z_cooldown_s` | `10.0` | s; ≥0 | 补偿冷却间隔。 | — |
-| `first_layer_z_max_height` | `0.60` | mm; >0 | 首层资格最大 Z 高度。 | — |
-| `first_layer_z_max_force` | `2000.0` | g; >0 | 补偿资格受力限制，按设备验证。 | — |
-| `first_layer_verify_windows` | `2` | count; ≥1 | 首层补偿后恢复验证窗口数。 | — |
-| `first_layer_min_improvement` | `0.15` | ratio; >0 and ≤1 | 再次补偿所需归一化高力改善比例。 | — |
+| `first_layer_z_max_height` | 未设置 | mm; >0 | 可选的额外 G-code Z 上限。 | — |
+| `z_adjust_first_layers` | `1` | 层数; ≥1 | 从第 1 层起允许补偿的层数。 | — |
+| `z_adjust_statistical_strategy` | `force_error` | `force_error` / `fixed` | 可选择统计高力对应的动作。绝对力始终用固定步长。 | — |
+| `z_adjust_force_slope_g_per_mm` | 未设置 | g/mm; >0 | 力差补偿所用的实测斜率。 | — |
 | `z_ownership_file` | `~/printer_data/config/filament_force_z_ownership.json` | path | 独立坐标事务记录，未解决的所有权不可删除。 | — |
 
 ## 主动复进检查与事件

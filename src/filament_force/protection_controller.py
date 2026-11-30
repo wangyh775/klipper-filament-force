@@ -9,6 +9,7 @@ from .free_air import FreeAirDiagnostic
 from .recovery import RecoveryState
 from .band_detection import TripKind
 from .signal_core import Sample, WindowLevel
+from .online_z import TripObservation, queue_trip
 from .strategies import AbsoluteForceConfig, make_absolute
 from .runtime_contract import ff_line as _ff_line
 
@@ -191,12 +192,13 @@ def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
                 },
             )
         )
-        self.reactor.register_callback(
-            lambda et, raw=raw, gen=self._diag_generation: self._trip(
-                TripKind.JAM, f"{raw:.0f}g", source="hard",
-                force_g=raw, expected_generation=gen,
-            )
-        )
+        layers = getattr(self, "_layers", None)
+        speed = (self._live_e_speed if self._live_e_at is not None
+                 and self.reactor.monotonic() - self._live_e_at <= 2 * self.poll_interval else 0.0)
+        observation = (TripObservation(sample.timestamp, layers.at(sample.timestamp), speed)
+                       if layers is not None else None)
+        queue_trip(self, TripKind.JAM, f"{raw:.0f}g", source="hard", force_g=raw,
+                   observation=observation)
     self._jam_above_since = next_since
 
 

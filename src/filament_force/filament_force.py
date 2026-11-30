@@ -33,7 +33,9 @@ from typing import TYPE_CHECKING, Any, cast
 from . import signal_core as force_signal, force_model, detection_policy
 from .signal_core import is_short_bead, oh_shit_from_jam_peak
 from .calibration import SpikeCheck as SpikeCheck, OhShitCal as OhShitCal, allow_cold_extrude as allow_cold_extrude
-from .context import OperatingContext
+from .context import LayerTimeline, OperatingContext
+from .online_z import PendingCorrection, QueuedTrip, TripObservation, queue_trip
+from .z_strategy import Z_STRATEGIES
 from . import protection_controller, fault_controller, diagnostic_controller, recovery_controller, model_lifecycle, event_adapter
 from .runtime_contract import ff_line as _ff_line
 from .incident import IncidentContext
@@ -49,9 +51,10 @@ from .events import EventJournal
 from .protection import SampleHealth
 from .tare import TareCapture
 from . import tare_controller
-from .section_config import SectionConfig, diagnostic_overrides
+from .section_config import (SectionConfig, diagnostic_overrides, primary_statistical,
+                             validate_shared_diagnostic)
 from .continuous_diagnostic import ContinuousEvidence
-from .strategies import (StatisticalConfig, StatisticalForceStrategy, AbsoluteForceConfig,
+from .strategies import (AbsoluteForceConfig, ConfiguredWindowStrategy, RUNTIME_STRATEGIES,
                          make_absolute, make_speed_bin_source, make_statistical)
 
 if TYPE_CHECKING:
@@ -221,7 +224,7 @@ class FilamentForce:
     def __init__(self, config: ConfigWrapper) -> None:
         scoped = SectionConfig(config)
         self._force_limit_location = scoped.location("oh_shit_force")
-        self._diagnostic_overrides, self._diagnostic_dwell = diagnostic_overrides(config)
+        diagnostic_stats, diagnostic_dwell = diagnostic_overrides(config)
         config = cast("ConfigWrapper", scoped)
         self.printer: Printer = config.get_printer()
         self.reactor: SelectReactor = self.printer.get_reactor()
@@ -238,13 +241,26 @@ class FilamentForce:
 
         self._pause_context = PauseContext()
 
-        # Optional and bounded: statistical HIGH does not prove nozzle too close.
+        self.z_adjust_first_layers = config.getint("z_adjust_first_layers", 1, minval=1)
+        self.learn_from_layer = config.getint("learn_from_layer", 2, minval=1)
+        self.statistical_strategy = config.getchoice(
+            "statistical_strategy", {name: name for name in RUNTIME_STRATEGIES.windows},
+            "statistical_force")
+        self.z_adjust_statistical_strategy = config.getchoice(
+            "z_adjust_statistical_strategy", {name: name for name in Z_STRATEGIES}, "force_error")
+        self.z_adjust_force_slope_g_per_mm = config.getfloat(
+            "z_adjust_force_slope_g_per_mm", None, above=0.0)
+        self._layers = LayerTimeline()
+        self._queued_trip: QueuedTrip | None = None
+        self._online_z: PendingCorrection | None = None
+        self._online_z_after: float | None = None
+        self._online_z_healthy: int | None = None
         self.first_layer = FirstLayerZControl(
             enabled=config.getboolean("first_layer_z_enabled", False),
-            step_mm=config.getfloat("first_layer_z_step", 0.02, above=0.0, maxval=0.05),
+            step_mm=config.getfloat("first_layer_z_step", 0.05, above=0.0, maxval=0.05),
             max_adjustments=config.getint("first_layer_z_max_adjustments", 3, minval=1, maxval=10),
             cooldown_s=config.getfloat("first_layer_z_cooldown_s", 10.0, minval=0.0),
-            max_height_mm=config.getfloat("first_layer_z_max_height", 0.60, above=0.0),
+            max_height_mm=config.getfloat("first_layer_z_max_height", float("inf"), above=0.0),
             max_force_g=config.getfloat("first_layer_z_max_force", 2000.0, above=0.0),
         )
         self.diagnostic_enabled = config.getboolean("diagnostic_enabled", False)
@@ -257,7 +273,7 @@ class FilamentForce:
         self.recovery_verify_timeout = config.getfloat("recovery_verify_timeout", 60.0, above=0.0)
         self.first_layer_verify_windows = config.getint("first_layer_verify_windows", 2, minval=1)
         self.first_layer_min_improvement = config.getfloat("first_layer_min_improvement", 0.15, above=0.0, maxval=1.0)
-        self.first_layer_z_max_total = config.getfloat("first_layer_z_max_total", 0.06, above=0.0, maxval=0.2)
+        self.first_layer_z_max_total = config.getfloat("first_layer_z_max_total", 0.15, above=0.0, maxval=0.2)
         self._recovery = Recovery()
         self.auto_resume_reset_s = config.getfloat("auto_resume_reset_s", 60.0, above=0.0)
         self.event_enabled = config.getboolean("event_enabled", True)
@@ -352,6 +368,7 @@ class FilamentForce:
         self.min_learn_windows: int = config.getint("min_learn_windows", 5, minval=2)
         self.oh_shit_force: float = config.getfloat("oh_shit_force", 4000.0, above=0.0)
         self.jam_dwell_s: float = config.getfloat("jam_dwell_s", 0.15, above=0.0)
+        validate_shared_diagnostic(self, config, diagnostic_stats, diagnostic_dwell)
         self.poll_interval: float = (
             config.getint("poll_interval_ms", 250, minval=50, maxval=2000) / 1000.0
         )
@@ -422,7 +439,7 @@ class FilamentForce:
         self._jam_above_since: float | None = None
         self._primary_absolute = make_absolute(AbsoluteForceConfig(
             self.oh_shit_force, self.jam_dwell_s, self.window_max_sample_gap_s))
-        self._primary_statistical: dict[int, StatisticalForceStrategy] = {}
+        self._primary_statistical: dict[int, ConfiguredWindowStrategy] = {}
         self._triggering: bool = False
         self._poll_timer: Any | None = None
         self._client_attached: bool = False
@@ -754,6 +771,9 @@ class FilamentForce:
         if self._triggering and not in_probe:
             return True
         for sample in fresh:
+            after = getattr(self, "_online_z_after", None)
+            if not in_probe and after is not None and sample.timestamp <= after:
+                continue
             if (self._last_force_sample_time is not None
                     and sample.timestamp - self._last_force_sample_time > self.window_max_sample_gap_s):
                 self._jam_above_since = None
@@ -771,6 +791,7 @@ class FilamentForce:
             # of travel/accel would look like runout or jam.
             if (
                 not self._spike.active
+                and getattr(self, "_online_z", None) is None
                 and self._unretract_remaining <= 0.0
                 and self._e_idle_since is None
             ):
@@ -805,6 +826,7 @@ class FilamentForce:
             or self._spike.active
             or self._cal.active
             or self._diag.active
+            or getattr(self, "_online_z", None) is not None
             or self._recovery.state is RecoveryState.RESUMING
             or self.actions.pending_recheck
         ):
@@ -881,9 +903,14 @@ class FilamentForce:
         self._after_idle = False
 
         book = self._book_for(self.active_tool)
+        layers = getattr(self, "_layers", None)
+        clock = self._estimated_print_time
+        print_time = clock(eventtime) if layers is not None and clock is not None else None
+        layer = (layers.window(clock(eventtime - completed.t_win - self.poll_interval), print_time)
+                 if layers is not None and clock is not None and print_time is not None else None)
         if getattr(self, "event_enabled", False):
             self._event_journal.windows.append({
-                "host_monotonic_s": eventtime, "duration_s": completed.t_win,
+                "host_monotonic_s": eventtime, "layer": layer, "duration_s": completed.t_win,
                 "e_speed_mm_s": completed.e_speed, "force_g": raw_g,
                 "bin": bin_i, "short_bead": short_bead,
                 "sample_count": completed.sample_count,
@@ -897,21 +924,20 @@ class FilamentForce:
         hist = book.bin_hist(bin_i)
         bin_was_learned = hist.learned
         runout_was_learned = book.runout.learned
+        verifying = getattr(self, "_online_z_healthy", None)
         context = OperatingContext(
             tool=self.active_tool if self.active_tool >= 0 else -1,
             eventtime=eventtime, extrusion_speed=completed.e_speed,
-            short_bead=short_bead,
+            short_bead=short_bead, layer=layer,
+            learning_allowed=(verifying is None and (layers is None or (
+                layer is not None and layer >= self.learn_from_layer))),
         )
         tool_key = context.tool
         validating = (
             (tool_key, bin_i) in self._restored_bins
             or (tool_key, -1) in self._restored_bins
         )
-        config = StatisticalConfig(
-            high_sigma=self.high_sigma, min_delta_g=self.min_delta_g,
-            confirm_windows=self.confirm_windows, recover_windows=self.recover_windows,
-            drop_ratio=self.drop_ratio, runout_max_level_g=self.runout_max_level_g,
-            trip_high=self.sigma_jam, max_gap_s=self.confirm_max_gap_s)
+        config = primary_statistical(self)
         # Books and pending dictionaries can be replaced by runtime SET/reset.
         strategies = getattr(self, "_primary_statistical", None)
         if strategies is None:
@@ -922,10 +948,20 @@ class FilamentForce:
                 or strategy.source.edges != self.speed_bin_edges):
             strategy = make_statistical(
                 make_speed_bin_source(book, self.speed_bin_edges, self._restored_bins, tool_key),
-                config, allow_learning=True)
+                config, allow_learning=True,
+                name=getattr(self, "statistical_strategy", "statistical_force"))
             strategies[tool_key] = strategy
         strategy.config = config
-        trip = strategy.observe_window(raw_g, context).trip
+        decision = strategy.observe_window(raw_g, context)
+        trip = decision.trip
+        if verifying is not None and not short_bead:
+            # Without a learned bin, the mandatory absolute rule still has
+            # authority. Resume learning after fresh low-load print evidence.
+            healthy = decision.healthy or (not bin_was_learned and not validating
+                        and trip is None and raw_g < self.oh_shit_force
+                        and self._jam_above_since is None)
+            streak = verifying + 1 if healthy else 0
+            self._online_z_healthy = None if streak >= self.recover_windows else streak
         if validating and not short_bead:
             self._ff_log("model_validate", {
                 "tool": tool_key, "bin": bin_i,
@@ -1027,11 +1063,10 @@ class FilamentForce:
         )
         detail = f"{raw_g:.0f}g"
         source = "model_validation" if validating else "band"
-        self.reactor.register_callback(
-            lambda et, k=trip_kind, d=detail, raw=raw_g, src=source, gen=self._diag_generation: self._trip(
-                k, d, source=src, force_g=raw, expected_generation=gen,
-            )
-        )
+        observation = (TripObservation(print_time, layer, completed.e_speed, decision.expected_g)
+                       if layers is not None else None)
+        queue_trip(self, trip_kind, detail, source=source, force_g=raw_g,
+                   observation=observation)
         return next_time
 
     def _begin_spike_check(
@@ -1363,6 +1398,9 @@ class FilamentForce:
             "model_pending_validation": len(self._restored_bins),
             "model_uncertain": sum(v < 0 for v in self._restored_bins.values()),
             "first_layer_z_enabled": int(self.first_layer.enabled),
+            "z_adjust_first_layers": getattr(self, "z_adjust_first_layers", 1),
+            "z_adjust_pending": getattr(self, "_online_z", None) is not None,
+            "learn_from_layer": getattr(self, "learn_from_layer", 2),
             "first_layer_z_adjustments": self.first_layer.adjustments,
             "first_layer_z_total_mm": self.first_layer.applied_mm,
             "first_layer_z_max_adjustments": self.first_layer.max_adjustments,

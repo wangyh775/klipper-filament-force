@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from filament_force.section_config import SectionConfig, diagnostic_overrides, diagnostic_statistical
+from filament_force.section_config import SectionConfig, diagnostic_overrides, validate_shared_diagnostic
 
 
 class Config:
@@ -51,16 +51,19 @@ def test_duplicate_legacy_and_scoped_option_rejected():
                               "filament_force_diagnostic": {"speed": 3.}}))
 
 
-def test_diagnostic_overrides_inherit_live_primary():
+def test_diagnosis_requires_primary_detector_settings():
     cfg = Config({"filament_force": {},
         "filament_force_diagnostic_strategy statistical_force": {"confirm_windows": 2},
         "filament_force_diagnostic_strategy absolute_force": {"dwell_s": .1}})
     overrides, dwell = diagnostic_overrides(cfg)
     host = SimpleNamespace(high_sigma=4., min_delta_g=15., confirm_windows=3,
-        recover_windows=2, drop_ratio=.35, runout_max_level_g=80.,
-        sigma_jam=True, confirm_max_gap_s=30., _diagnostic_overrides=overrides)
-    assert dwell == .1
-    assert diagnostic_statistical(host).confirm_windows == 2
-    assert diagnostic_statistical(host).high_sigma == 4.
-    host.high_sigma = 5.
-    assert diagnostic_statistical(host).high_sigma == 5.
+        recover_windows=2, drop_ratio=.35, runout_max_level_g=80., sigma_jam=True,
+        confirm_max_gap_s=30., oh_shit_force=4000., jam_dwell_s=.15, diagnostic_limit=0.)
+    validate_shared_diagnostic(host, cfg, {"confirm_windows": 3}, .15)
+    with pytest.raises(ValueError, match="share thresholds and confirmation"):
+        validate_shared_diagnostic(host, cfg, overrides, .15)
+    with pytest.raises(ValueError, match="share thresholds and confirmation"):
+        validate_shared_diagnostic(host, cfg, {}, dwell)
+    host.diagnostic_limit = 3500.
+    with pytest.raises(ValueError, match="share thresholds and confirmation"):
+        validate_shared_diagnostic(host, cfg, {}, None)

@@ -135,11 +135,17 @@ class WindowDecision:
     kind: AnomalyKind | None = None
     healthy: bool = False
     trusted: bool = False
+    expected_g: float | None = None
 
 
 class WindowStrategy(Protocol):
     def reset(self) -> None: ...
     def observe_window(self, level: float, context: OperatingContext) -> WindowDecision: ...
+
+
+class ConfiguredWindowStrategy(WindowStrategy, Protocol):
+    source: SpeedBinModelSource
+    config: StatisticalConfig
 
 
 class StatisticalForceStrategy:
@@ -192,7 +198,7 @@ class StatisticalForceStrategy:
             recover_windows=c.recover_windows, drop_ratio=c.drop_ratio,
             runout_max_level_g=c.runout_max_level_g, trip_high=c.trip_high,
             eventtime=context.eventtime, max_gap_s=c.max_gap_s,
-            allow_learn=self._learning)
+            allow_learn=self._learning and context.learning_allowed)
         if context.short_bead or not isfinite(level) or not isfinite(context.extrusion_speed):
             if self._snapshot is not None:
                 self.reset()
@@ -208,21 +214,21 @@ class StatisticalForceStrategy:
         kind = (AnomalyKind.HIGH if band.kind is AnomalyKind.HIGH else
                 AnomalyKind.LOW if self._book.runout.last_kind is AnomalyKind.LOW
                 or band.kind is AnomalyKind.LOW else AnomalyKind.NONE)
-        return WindowDecision(trip, kind, trip is None and kind is AnomalyKind.NONE, True)
+        return WindowDecision(trip, kind, trip is None and kind is AnomalyKind.NONE, True, band.mean)
 
 
 class StrategyRegistry:
     """Separate registries preserve sample/window type contracts."""
     def __init__(self) -> None:
         self.samples: dict[str, Callable[[AbsoluteForceConfig], SampleStrategy]] = {}
-        self.windows: dict[str, Callable[[SpeedBinModelSource, StatisticalConfig, bool], WindowStrategy]] = {}
+        self.windows: dict[str, Callable[[SpeedBinModelSource, StatisticalConfig, bool], ConfiguredWindowStrategy]] = {}
 
     def register_sample(self, name: str, factory: Callable[[AbsoluteForceConfig], SampleStrategy]) -> None:
         if name in self.samples:
             raise ValueError(f"duplicate sample strategy: {name}")
         self.samples[name] = factory
 
-    def register_window(self, name: str, factory: Callable[[SpeedBinModelSource, StatisticalConfig, bool], WindowStrategy]) -> None:
+    def register_window(self, name: str, factory: Callable[[SpeedBinModelSource, StatisticalConfig, bool], ConfiguredWindowStrategy]) -> None:
         if name in self.windows:
             raise ValueError(f"duplicate window strategy: {name}")
         self.windows[name] = factory
@@ -281,11 +287,9 @@ def make_speed_bin_source(book: ToolForceBook, edges: tuple[float, ...],
 
 
 def make_statistical(source: SpeedBinModelSource, config: StatisticalConfig,
-                     *, allow_learning: bool) -> StatisticalForceStrategy:
-    strategy = RUNTIME_STRATEGIES.windows["statistical_force"](source, config, allow_learning)
-    if not isinstance(strategy, StatisticalForceStrategy):
-        raise TypeError("legacy learning requires the statistical strategy")
-    return strategy
+                     *, allow_learning: bool,
+                     name: str = "statistical_force") -> ConfiguredWindowStrategy:
+    return RUNTIME_STRATEGIES.windows[name](source, config, allow_learning)
 
 
 class WindowStrategyGroup:
