@@ -114,6 +114,20 @@ event_window_s: 30.0
 event_max_points: 512
 ```
 
+## Event catalog discovery
+
+Consumers can read the optional producer-side `event_manifest` field through ordinary Moonraker status query/subscription. It describes currently declared event kinds even before their first occurrence, with severity as metadata. No consumer-specific dependency is required. With `event_enabled` false the catalog is empty. The event journal, event IDs and native notifications are unchanged. When introducing a new event, declare it in `EVENT_SEVERITIES` if advance discovery is desired; otherwise consumers may discover it from the journal when it occurs.
+
+```bash
+curl -s 'http://127.0.0.1:7125/printer/objects/query?filament_force=event_manifest,events'
+```
+
+```json
+{"schema":1,"events":{"pause":{"severity":"warning"},"resume":{"severity":"info"}}}
+```
+
+The example is an excerpt of the catalog, not an emitted event or a status of printer motion.
+
 ## Delivery semantics
 
 The component broadcasts the retained initial snapshot and subsequent journal updates, deduplicated by boot_id and seq in the current Moonraker process. Reconnect to the same process does not re-broadcast previously seen events; a Moonraker restart may replay the last 16 events. Consumers should deduplicate using event_id and can query retained history after connecting. Initial detection has incident_id=null, later events refer to its event_id. A sequence gap can be logged but discarded data cannot be recovered. This is best-effort broadcast, not a durable queue, per-client ACK or exactly-once transport. The journal is finite and resets with Klippy; disconnects, shutdowns and long outages may lose events. Local protection never waits for notification delivery.

@@ -10,6 +10,22 @@ from uuid import uuid4
 from .signal_core import Sample
 
 
+# Public producer-side catalog; independent of every event consumer.
+EVENT_SEVERITIES = {
+    "jam_detected": "warning", "runout_detected": "warning",
+    "diagnosis_result": "info", "jam_confirmed": "critical",
+    "z_adjusted": "info", "recovery_started": "info",
+    "recovery_verified": "info", "recovery_failed": "warning",
+    "sensor_fault": "critical", "pause": "warning", "resume": "info",
+}
+
+
+def event_manifest(enabled: bool = True) -> dict[str, Any]:
+    """Declare supported telemetry before the first occurrence; no I/O."""
+    return {"schema": 1, "events": {kind: {"severity": severity}
+            for kind, severity in EVENT_SEVERITIES.items()} if enabled else {}}
+
+
 class EventJournal:
     def __init__(self, seconds: float = 30.0, max_points: int = 512):
         self.boot_id = uuid4().hex
