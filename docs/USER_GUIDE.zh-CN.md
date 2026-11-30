@@ -23,6 +23,8 @@
 | `FILAMENT_FORCE_CHECK_SPIKE` | 耗材存在主动检查，非实时堵头 |
 | `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1 [RECOVER=1]` | 浮空诊断；默认不恢复 |
 | `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` | 准备宏内安全授权 |
+| `FILAMENT_FORCE_PAUSE` | 请求模块所有的故障暂停 |
+| `FILAMENT_FORCE_Z_ACK CONFIRM=1` | 空闲且人工核对实际坐标后确认账本；不移动 |
 | `FILAMENT_FORCE_RESUME [VELOCITY=v]` | 故障恢复 |
 | `FILAMENT_FORCE_SET_TOOL TOOL=n` | 活动工具 |
 | `FILAMENT_FORCE_SUPPRESS ENABLE=0/1` | 换刀抑制 |
@@ -64,3 +66,5 @@ first_layer_z_enabled: False
 ## 换刀与人工恢复接口
 
 换刀前 FILAMENT_FORCE_SUPPRESS_BEGIN，拾取后 FILAMENT_FORCE_SUPPRESS_END TOOL=n，仅停放后无工具时不带 TOOL。单工具一般无需使用。普通暂停使用原生 RESUME，故障暂停在排除原因后使用 FILAMENT_FORCE_RESUME；默认恢复动作调用原生 RESUME 时，不得在原生宏中反向调用故障恢复命令。原 INDX 及恢复宏完整示例保留于 [英文手册](USER_GUIDE.md#existing-toolchanger-and-manual-resume-integration)，使用前核对本机宏名称、坐标及路径。
+
+主动检查支持 SPIKE_G、RETRACT、EXTRA_PRIME、FEEDRATE（mm/s）；默认回抽3 mm、复进3.2 mm，后续宏读取 last_probe_spike、last_probe_delta_g。不得在正常打印中执行。待处理故障拒绝 RESET；其他情况清除选定工具/全部历史并提交保存检查点。见[模型](FORCE_MODEL.zh-CN.md)与[恢复](RECOVERY.zh-CN.md)。

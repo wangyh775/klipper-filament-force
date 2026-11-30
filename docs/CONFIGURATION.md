@@ -2,6 +2,8 @@
 
 [简体中文](CONFIGURATION.zh-CN.md) | English
 
+The two primary jam algorithms and distinct time-filter, E-window, model-history and confirmation structures are detailed in [First-stage jam detection algorithms and configuration](JAM_DETECTION.md).
+
 For the v0.2 framework integrated via PR #6/#7. Values below are source defaults, not universal safe settings. Options belong to `[filament_force]`; merge only needed settings into the existing machine CFG. `g` denotes calibrated gram-force equivalent readings, not newtons. E speed is filament feed speed. Do not overwrite the machine CFG or duplicate SAVE_CONFIG keys.
 
 ## Connection and signal
@@ -99,7 +101,7 @@ For the v0.2 framework integrated via PR #6/#7. Values below are source defaults
 | `probe_retract_mm` | `3.0` | mm; >0 | Active presence-test retract distance. | ✓ |
 | `probe_extra_prime_mm` | `0.2` | mm; ≥0 | Extra prime distance after retract. | ✓ |
 | `probe_spike_g` | `50.0` | g; >0 | Minimum force excursion for presence test. | ✓ |
-| `probe_feedrate` | `30.0` | mm/min; >0 | G-code F feedrate for presence test. | ✓ |
+| `probe_feedrate` | `30.0` | mm/s; >0 | E speed for presence test; converted to G-code F in mm/min. | ✓ |
 | `event_enabled` | `True` | bool | Enable native Klippy events and status journal. | — |
 | `event_window_s` | `30.0` | s; 1–60 | Pre-event force trace retention duration. | — |
 | `event_max_points` | `512` | count; 16–2048 | Maximum returned force envelope points. | — |
@@ -131,7 +133,7 @@ FILAMENT_FORCE_QUERY
 
 SET changes runtime settings; restart reloads CFG. Structured `filament_force ev=window` logs include raw_g, mean_g, stdev_g, z, kind, learned, streak and skip; skip, model_validate and trip records are also available. Maturity triggers a console notice and checkpoint. Quiet suppresses routine notices, not fault logging. Inspect model_state, pending_validation, model_save, model_save_error, window_quality, invalid_windows and Z ownership. Do not reset an unresolved fault or delete/acknowledge a ledger to bypass coordinate reconciliation.
 
-See [fault pause/resume](pause-resume.md), [events](events.md) and [principles](principles.md). Automatic recovery requires a validated resume_gcode or custom RESUME_ACTION and all other gates. Lifecycle commands must not recursively invoke their own action hooks.
+See [fault pause/resume](RECOVERY.md), [events](EVENTS.md) and [principles](JAM_DETECTION.md). Automatic recovery requires a validated resume_gcode or custom RESUME_ACTION and all other gates. Lifecycle commands must not recursively invoke their own action hooks.
 
 
 Runtime SET column: ✓ means configurable through FILAMENT_FORCE_SET; — requires CFG/restart. Runtime edits of fingerprinted values can make saved models incompatible with unchanged CFG. Sampling/history changes may rebuild histories; do not reset an unresolved fault.
