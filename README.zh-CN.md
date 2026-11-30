@@ -82,6 +82,9 @@ post_update_script: install.sh
 
 ## 初次使用与检测
 
+先在热态浮空且挤出机构确认卸载时测量 `tare_reference_g`，再在 `PRINT_START` 的首次正向挤出前执行
+`FILAMENT_FORCE_TARE CONFIRM=1`。缺少有效去皮时，插件会在正向打印 G-code 排队前拒绝该移动。见[热态去皮配置](docs/CONFIGURATION.zh-CN.md#热态去皮)。
+
 确认称重传感器已标定、耗材已装载、设备允许的安全载荷已明确。绝对力阈值可通过 `FILAMENT_FORCE_SET OH_SHIT_FORCE=<g>` 临时调整；项目提供 `FILAMENT_FORCE_CAL_OH_SHIT` 冷挤出峰值标定及 SAVE_CONFIG 持久化。冷挤出标定为可选试验，不是首次使用要求。冷挤出主动制造高负载并绕过温度限制，仅在确认硬件安全后监督执行，禁止打印中执行。不要在 include 文件中重复定义通过 SAVE_CONFIG 写入 printer.cfg 的 oh_shit_force。
 
 统计检测按 E 轴进给距离划分窗口（默认 7 mm），按挤出速度组学习受力均值和标准差。默认三个异常窗口确认统计堵头。独立绝对力保护无需模型。断料使用低力参考。有效窗口与传感器状态、空闲、回抽和最低挤出速度有关。

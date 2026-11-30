@@ -83,6 +83,11 @@ post_update_script: install.sh
 
 ## First use
 
+Measure the hot unloaded `tare_reference_g` first, then call
+`FILAMENT_FORCE_TARE CONFIRM=1` from `PRINT_START` before forward print extrusion.
+Positive print G-code is rejected before queuing when the tare is missing.
+See [hot tare setup](docs/CONFIGURATION.md#hot-tare).
+
 Verify sensor calibration, hot stationary baseline, stream quality and safe load. Keep diagnosis, auto-resume and first-layer correction off until qualified. Cold-extrusion calibration is optional and intentionally high-load, not a first-use requirement. Do not duplicate oh_shit_force in includes and SAVE_CONFIG. Run a supervised healthy learning print and inspect FILAMENT_FORCE_QUERY. Use debug_log: True and quiet: False (or FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0) for learning logs.
 
 Resolve module-owned faults before FILAMENT_FORCE_RESUME. Native PAUSE/RESUME is separate; do not reset a pending fault to bypass lockout.

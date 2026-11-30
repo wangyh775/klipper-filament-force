@@ -17,9 +17,12 @@ For the v0.2 framework integrated via PR #6/#7. Values below are source defaults
 | `poll_interval_ms` | `250` | ms; 50–2000 | Host polling of E position. | — |
 | `idle_reset_s` | `0.3` | s; >0 | Idle gap clearing partial window. | ✓ |
 | `min_learn_s` | `1.5` | s; ≥0 | Minimum duration for first window after idle; short beads skip both scoring and learning. | ✓ |
-| `baseline_time` | `0.15` | s; >0 | Stationary baseline acquisition duration. | — |
+| `baseline_time` | `0.15` | s; >0 | Legacy option retained for config and model migration. Hot tare uses tare_duration. | — |
 | `baseline_max_span_g` | `100.0` | g; >0 | Maximum baseline sample range. | — |
-| `baseline_timeout_s` | `3.0` | s; >0 | Timeout waiting for valid baseline in forward extrusion. | — |
+| `tare_duration` | `1.0` | s; >0, ≤5 | Hot tare capture duration. | — |
+| `tare_reference_g` | unset | gf; signed | Measured hot unloaded reference, required to lock tare. | — |
+| `tare_reference_tolerance_g` | `100.0` | gf; >0 | Maximum offset from the unloaded reference. | — |
+| `baseline_timeout_s` | `3.0` | s; >0 | Legacy option. Positive print G-code is rejected before queuing if tare is missing. | — |
 | `sensor_timeout_s` | `2.0` | s; >0 | Stale stream watchdog; protection pause/escalation. | — |
 | `sample_max_age_s` | `1.0` | s; >0 | Maximum accepted sample age relative to estimated MCU print time. | — |
 | `window_max_sample_gap_s` | `0.05` | s; >0 | Max intersample gap; also breaks hard-force dwell evidence. | — |
@@ -81,7 +84,7 @@ confirmation windows; do not enable unattended diagnosis before validation.
 sensor: load_cell_probe
 
 [filament_force_signal]
-tare_mode: auto
+# tare_reference_g: <measured signed grams-force>
 tare_duration: 1.0
 rolling_window: 0.05
 detection_length: 7.0
@@ -126,9 +129,19 @@ recover_windows, max_gap_s, drop_ratio, runout_max_level_g, trip_high.
 Optional diagnostic dwell_s may only tighten the primary dwell. Signal
 extraction and learned model parameters remain shared. Equivalent effective
 primary values preserve the old model fingerprint. Force calibration saves to
-the configured primary force-limit location. For manual hot tare use
-tare_mode: manual and FILAMENT_FORCE_TARE CONFIRM=1 after verified safe
-stationary clearance before effective printing E.
+the configured primary force-limit location.
+
+### Hot tare
+
+1. At printing temperature, with the stationary nozzle clear and the extruder confirmed unloaded,
+   run `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1`. Record the signed force it reports.
+2. Set `tare_reference_g` to that measurement. In `PRINT_START`, call
+   `FILAMENT_FORCE_TARE CONFIRM=1` after the final contact probe and a move to
+   verified clearance, before the first positive print extrusion.
+3. Pause, diagnosis and recovery preserve the valid job tare. Tool changes or
+   empty parks require a new qualification. Legacy `tare_mode: auto` and `manual`
+   both use the same command and checks. Models with a matching legacy fingerprint
+   remain pending until live print windows validate their references.
 
 ## Recovery and first layer
 

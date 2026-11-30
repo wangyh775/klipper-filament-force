@@ -7,7 +7,7 @@ import logging
 import math
 from typing import TYPE_CHECKING, Any, cast
 from . import force_model
-from .diagnostic_policy import select_pulse
+from .diagnostic_policy import select_diagnostic_speed
 from .continuous_diagnostic import ContinuousEvidence, run_native_extrusion, validate_extrusion
 from .strategies import (DetectorSession, AbsoluteForceConfig, make_absolute,
                          make_speed_bin_source, make_statistical, WindowStrategyGroup)
@@ -56,6 +56,15 @@ def _diagnostic_ready(self: FilamentForce, generation: int) -> bool:
     )
 
 
+def _diagnosis_preflight_failed(self: FilamentForce, generation: int,
+                                reason: str, detail: str) -> None:
+    if generation != self._diag_generation:
+        return
+    self._diag.result = Diagnosis.INCONCLUSIVE
+    self._fail_recovery(detail)
+    self._publish_event("diagnosis_result", result=Diagnosis.INCONCLUSIVE.value, reason=reason)
+
+
 def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None:
     expected = gcmd.get_int("GENERATION", self._diag_generation)
     recover = bool(gcmd.get_int("RECOVER", 0, minval=0, maxval=1))
@@ -69,6 +78,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         self._diag.active or self._diag_attempted or self._triggering
         or self._spike.active or self._cal.active or self._load_cell is None
         or self._estimated_print_time is None
+        or not self.actions.pending_recheck or self.actions.pending_reason != "jam"
+        or self.actions.print_stats_state() != "paused"
         or self._diag_trip_source not in ("band", "hard", "model_validation")
     ):
         raise gcmd.error("filament_force: diagnosis unavailable or already attempted")
@@ -76,15 +87,19 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
                 self.oh_shit_force)
     generation = self._diag_generation
     if not self._diagnostic_ready(generation):
-        raise gcmd.error("Requires paused jam, same active tool and original hotend temperature")
+        detail = "Requires paused jam, same active tool and original hotend temperature"
+        _diagnosis_preflight_failed(self, generation, "diagnostic_context_unqualified", detail)
+        raise gcmd.error(detail)
     reference = self._diag.reference
     if (reference is None or not math.isfinite(reference)
             or not self._force_ref_locked or self._force_ref != reference):
-        raise gcmd.error("filament_force: incident tare unavailable or changed; remains paused")
+        detail = "filament_force: incident tare unavailable or changed; remains paused"
+        _diagnosis_preflight_failed(self, generation, "diagnostic_tare_unqualified", detail)
+        raise gcmd.error(detail)
     toolhead = cast(Any, self.printer.lookup_object("toolhead"))
-    speed, _ = select_pulse(self.diagnostic_speed, .5,
-                            match_speed=self.diagnostic_match_speed,
-                            incident_speed=self._incident_speed)
+    speed = select_diagnostic_speed(self.diagnostic_speed,
+                                    match_speed=self.diagnostic_match_speed,
+                                    incident_speed=self._incident_speed)
     # One finite native E move; the configured distance is the worst-case
     # remaining move after a force trip. Never infer a safe distance.
     distance = math.floor(self.diagnostic_max_extrusion * 1e6) / 1e6
@@ -93,9 +108,7 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
                            self.detection_length * max(getattr(self, "_diagnostic_overrides", {}).get("confirm_windows", self.confirm_windows),
                                                        self.diagnostic_healthy_windows))
     except ValueError as exc:
-        self._publish_event("diagnosis_result", result=Diagnosis.INCONCLUSIVE.value,
-                            reason="diagnostic_distance_unqualified")
-        self._fail_recovery(str(exc))
+        _diagnosis_preflight_failed(self, generation, "diagnostic_distance_unqualified", str(exc))
         raise gcmd.error(str(exc))
     book = self._book_for(self.active_tool)
     key = self.active_tool if self.active_tool >= 0 else -1
@@ -111,21 +124,25 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
         and (speed >= self._incident_speed
              or (diag_bin == incident_bin and speed >= .8 * self._incident_speed))
     )
-    if not self._client_attached:
-        self._load_cell.add_client(self._force_client)
-        self._client_attached = True
-    self.gcode.run_script_from_command("M400")
-    now = self.reactor.monotonic()
-    queued, estimated, empty = toolhead.check_busy(now)
-    position = tuple(toolhead.get_position())
-    e_start = self._extruder_pos(now)
-    if not empty or queued > estimated or e_start is None or not math.isfinite(e_start):
-        raise gcmd.error("filament_force: diagnostic motion queue or E position unqualified")
-    if not self._diagnostic_ready(generation):
-        raise gcmd.error("filament_force: diagnostic context changed")
-    age = self._sample_health.age(now)
-    if age is None or age >= self.sensor_timeout_s:
-        raise gcmd.error("filament_force: fresh sensor required")
+    try:
+        if not self._client_attached:
+            self._load_cell.add_client(self._force_client)
+            self._client_attached = True
+        self.gcode.run_script_from_command("M400")
+        now = self.reactor.monotonic()
+        queued, estimated, empty = toolhead.check_busy(now)
+        position = tuple(toolhead.get_position())
+        e_start = self._extruder_pos(now)
+        if not empty or queued > estimated or e_start is None or not math.isfinite(e_start):
+            raise RuntimeError("filament_force: diagnostic motion queue or E position unqualified")
+        if not self._diagnostic_ready(generation):
+            raise RuntimeError("filament_force: diagnostic context changed")
+        age = self._sample_health.age(now)
+        if age is None or age >= self.sensor_timeout_s:
+            raise RuntimeError("filament_force: fresh sensor required")
+    except Exception as exc:
+        _diagnosis_preflight_failed(self, generation, "diagnostic_preflight_failed", str(exc))
+        raise gcmd.error(str(exc))
     stats_config = diagnostic_statistical(self)
     dwell = min(self.jam_dwell_s, getattr(self, "_diagnostic_dwell", None) or self.jam_dwell_s)
     session = DetectorSession(reference,
@@ -197,29 +214,36 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
             if (not context_ready() or now >= deadline or age is None
                     or age >= self.sensor_timeout_s):
                 evidence.invalidate()
+            end_e = actual_e if actual_e is not None else math.nan
+            evidence.finalize(queued, end_e)
+        except Exception:
+            evidence.invalidate()
+            logging.exception("filament_force could not verify diagnostic motion")
         finally:
-            if not evidence.stop():
-                evidence.invalidate()
-            self._continuous_diag = None
+            if self._continuous_diag is evidence:
+                self._continuous_diag = None
             d.active = False
             d.result = evidence.result
             d.limit_hit = evidence.result is Diagnosis.FORCE_LIMIT
             d.extruded_mm = evidence.extruded_mm
             # Compatibility fields retain window means for old consumers and Z gate.
             d.pulses[:] = evidence.windows
-            self._window.reset()
-            self._last_e_pos = self._last_e_time = None
-            self._jam_above_since = None
+            if generation == self._diag_generation:
+                self._window.reset()
+                self._last_e_pos = self._last_e_time = None
+                self._jam_above_since = None
+    if generation != self._diag_generation:
+        return
     # No model writes or re-tare during the diagnosis.
     # A nominal speed match is not enough: every actual scored window must
     # also cover the triggering condition before authorizing auto-resume.
     matched = (matched and d.result is Diagnosis.FLOW_COMPATIBLE
-               and bool(evidence.journal.windows)
+               and bool(evidence.window_speeds)
                and all(
-                   row["e_speed_mm_s"] >= self._incident_speed
-                   or (force_model.speed_bin_index(row["e_speed_mm_s"], self.speed_bin_edges) == incident_bin
-                       and row["e_speed_mm_s"] >= .8 * self._incident_speed)
-                   for row in evidence.journal.windows))
+                   measured_speed >= self._incident_speed
+                   or (force_model.speed_bin_index(measured_speed, self.speed_bin_edges) == incident_bin
+                       and measured_speed >= .8 * self._incident_speed)
+                   for measured_speed in evidence.window_speeds))
     means = ",".join(f"{p.mean_g:.1f}" for p in d.pulses) or "-"
     peaks = ",".join(f"{p.peak_g:.1f}" for p in d.pulses) or "-"
     contact_possible = (
@@ -301,7 +325,8 @@ def _auto_diagnose(self: FilamentForce, generation: int) -> None:
                     f"FILAMENT_FORCE_DIAGNOSE CLEARANCE=1 GENERATION={generation} RECOVER=1"
                 )
             except Exception:
-                if generation == self._diag_generation:
+                if (generation == self._diag_generation
+                        and self._recovery.state is not RecoveryState.FAILED):
                     self._fail_recovery("automatic diagnosis failed")
                 logging.exception("filament_force auto diagnosis failed")
             return

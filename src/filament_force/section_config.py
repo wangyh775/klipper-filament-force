@@ -9,7 +9,8 @@ from .strategies import StatisticalConfig
 # (section suffix, legacy key -> scoped key)
 GROUPS = {
     "signal": {k: k for k in (
-        "tare_mode", "tare_duration", "baseline_time", "baseline_max_span_g",
+        "tare_mode", "tare_duration", "tare_reference_g", "tare_reference_tolerance_g",
+        "baseline_time", "baseline_max_span_g",
         "baseline_timeout_s", "rolling_window", "detection_length",
         "min_e_speed", "poll_interval_ms", "sample_max_age_s",
         "window_min_samples", "window_max_sample_gap_s", "sensor_timeout_s",

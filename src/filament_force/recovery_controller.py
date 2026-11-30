@@ -131,7 +131,7 @@ def _qualify_resume_baseline(self: FilamentForce, generation: int) -> float:
         if baseline is None or abs(baseline - reference) > self.baseline_max_span_g:
             raise RuntimeError("pre-resume baseline differs from diagnosis")
         # Continuous diagnosis inherits a job tare; validate, never re-tare.
-        return reference if hasattr(self, "_continuous_diag") else baseline
+        return reference
     finally:
         self._resume_capture = None
 
@@ -214,14 +214,13 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
         if not self._diagnostic_ready(generation):
             raise RuntimeError("resume preparation changed diagnostic context")
         baseline = self._qualify_resume_baseline(generation)
+        if not self._force_ref_locked or self._force_ref != baseline:
+            raise RuntimeError("job tare changed during resume preparation")
         if updated is not None:
             stage_correction(self._z_ownership, states, old_state, updated,
                              expected_origin, step, self._current_z_origin)
         book.clear_streaks()
         self._window.reset()
-        self._unlock_baseline()
-        self._force_ref = baseline
-        self._force_ref_locked = True
         self._unretract_remaining = 0.0
         self._last_e_pos = self._last_e_time = None
         self._after_idle = True
@@ -268,7 +267,9 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
 
 def _pause_recovery(self: FilamentForce, reason: str, tool: int, target: float) -> None:
     self._fail_recovery(reason)
-    self._unlock_baseline()
+    self._window.reset()
+    self._last_e_pos = self._last_e_time = None
+    self._jam_above_since = None
     self._reset_stability()
     self.actions.set_pending(tool=tool, target=target, reason="jam")
     self.gcode.respond_info(f"filament_force: recovery stopped: {reason}")
@@ -449,10 +450,9 @@ def cmd_FILAMENT_FORCE_RESUME(self: FilamentForce, gcmd: GCodeCommand) -> None:
                     or self.active_tool != tool or age is None or age >= self.sensor_timeout_s):
                 raise RuntimeError("manual recovery tare or sensor changed")
         self._window.reset()
-        self._unlock_baseline()
+        self._last_e_pos = self._last_e_time = None
+        self._jam_above_since = None
         if job_reference is not None:
-            self._force_ref = job_reference
-            self._force_ref_locked = True
             self._arm()
             self._seen_forward_e = True
         self._spike.abort()

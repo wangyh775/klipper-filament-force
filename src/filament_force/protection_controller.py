@@ -17,21 +17,13 @@ if TYPE_CHECKING:
 
 
 def _unlock_baseline(self: FilamentForce) -> None:
-    """Drop the locked tare so the next 0.15s of samples re-lock.
-
-    Tool pickup changes seat preload. Scoring |F-ref| against the
-    previous tool's tare looks like a jam.
-    """
-    self._explicit_tare = False
+    """Invalidate the tare and the signal state that used it."""
     self._force_ref = 0.0
     self._force_ref_locked = False
-    self._baseline.reset()
-    self._baseline_wait_since = None
     self._last_force_sample_time = None
     self._invalid_windows = 0
     self._window_quality = "unknown"
     self._seen_forward_e = False
-    self._idle_confirmed = False
     self._jam_above_since = None
     self._live_e_speed = 0.0
     self._live_e_at = None
@@ -60,6 +52,8 @@ def clear_protection_queue(self: FilamentForce) -> None:
 def _protection_watchdog(self: FilamentForce, eventtime: float) -> float:
     # Independent of E-window completion and the sample callback.
     next_time = eventtime + 0.25
+    if hasattr(self, "_tare_job"):
+        self._sync_tare_job()
     if not self.enabled or not self.actions.is_printing():
         self._watchdog_started = None
         return next_time
@@ -81,9 +75,6 @@ def _protection_watchdog(self: FilamentForce, eventtime: float) -> float:
         reason = "unacknowledged fault pause or bypassed resume"
     elif self._sample_health.stale(eventtime, self._watchdog_started, self.sensor_timeout_s):
         reason = "load cell stream stale"
-    elif (not self._force_ref_locked and self._baseline_wait_since is not None
-          and eventtime - self._baseline_wait_since >= self.baseline_timeout_s):
-        reason = "force baseline unavailable"
     if reason and queue_protection(self, eventtime, reason):
         pass
     elif (self._protection_queued and self._protection_queued_at is not None

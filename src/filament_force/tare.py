@@ -5,6 +5,8 @@ from statistics import fmean
 
 from .signal_core import Sample
 
+TARE_STRATEGY_VERSION = 1
+
 
 @dataclass
 class TareCapture:

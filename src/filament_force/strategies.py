@@ -339,8 +339,9 @@ class DetectorSession:
         self.healthy_streak = 0
         self.last_window_time = None
 
-    def note_sample(self, sample: Sample) -> bool:
-        self.accumulator.add_force(sample)
+    def note_sample(self, sample: Sample, *, moving: bool = True) -> bool:
+        if moving:
+            self.accumulator.add_force(sample)
         return self.protection.observe_sample(sample, reference=self.reference, eligible=True)
 
     def note_forward_e(self, distance: float, speed: float, eventtime: float) -> WindowLevel | None:

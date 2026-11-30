@@ -17,9 +17,12 @@
 | `poll_interval_ms` | `250` | ms; 50–2000 | 主机 E 轴位置轮询周期。 | — |
 | `idle_reset_s` | `0.3` | s; >0 | 清除未完成窗口的空闲间隔。 | ✓ |
 | `min_learn_s` | `1.5` | s; ≥0 | 空闲后首窗口最短时长；短线段同时跳过评分与学习。 | ✓ |
-| `baseline_time` | `0.15` | s; >0 | 静止基准力采集时长。 | — |
+| `baseline_time` | `0.15` | s; >0 | 兼容旧配置和模型迁移。热态去皮使用 tare_duration。 | — |
 | `baseline_max_span_g` | `100.0` | g; >0 | 基准力样本最大极差。 | — |
-| `baseline_timeout_s` | `3.0` | s; >0 | 正向挤出等待有效基准力的超时。 | — |
+| `tare_duration` | `1.0` | s; >0，≤5 | 热态去皮采样时长。 | — |
+| `tare_reference_g` | 未配置 | gf; 有符号 | 实测的热态卸载参考力，锁定前必填。 | — |
+| `tare_reference_tolerance_g` | `100.0` | gf; >0 | 去皮均值与参考力允许的偏差。 | — |
+| `baseline_timeout_s` | `3.0` | s; >0 | 兼容旧配置。缺少去皮时，正向打印 G-code 在排队前拒绝。 | — |
 | `sensor_timeout_s` | `2.0` | s; >0 | 数据流断流看门狗；保护暂停及升级。 | — |
 | `sample_max_age_s` | `1.0` | s; >0 | 相对 MCU 估计打印时间的样本最大时延。 | — |
 | `window_max_sample_gap_s` | `0.05` | s; >0 | 采样最大间隔，同时中断硬力持续时间证据。 | — |
@@ -80,7 +83,7 @@ diagnostic_shutdown_on_limit（默认 False）用于旧的恢复前静止采集�
 sensor: load_cell_probe
 
 [filament_force_signal]
-tare_mode: auto
+# tare_reference_g: <实测有符号克力>
 tare_duration: 1.0
 rolling_window: 0.05
 detection_length: 7.0
@@ -123,8 +126,16 @@ first_layer_z_enabled: False
 recover_windows、max_gap_s、drop_ratio、runout_max_level_g、trip_high。
 诊断 dwell_s 可单独收紧，不得放宽基础保护。特征计算及模型设置共享。
 首次检测有效参数不变时保留旧模型指纹；超限标定写回对应配置位置。
-热态显式去皮可设置 tare_mode: manual，在安全静止浮空且有效打印挤出前
-执行 FILAMENT_FORCE_TARE CONFIRM=1。
+
+### 热态去皮
+
+1. 在目标打印温度、喷嘴浮空、挤出机构确认卸载的工况下，运行
+   `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1`，记录有符号读数。
+2. 将实测值写入 `tare_reference_g`。在 `PRINT_START` 中，完成最后一次接触式探测并将喷嘴移至浮空位置后，
+   在首次正向打印挤出前调用 `FILAMENT_FORCE_TARE CONFIRM=1`。
+3. 普通暂停和堵头恢复沿用有效去皮。换刀或停放后空载需要重新验证去皮。
+   `tare_mode: auto` 和 `manual` 仍可读取，两者使用同一条命令和相同的验证。
+   旧指纹匹配的模型可读入待验证状态，通过正常打印窗口复验后才可用于诊断和恢复。
 
 ## 恢复与首层补偿
 

@@ -42,7 +42,7 @@ def make_monitor(monkeypatch: pytest.MonkeyPatch, *, shift: float = 0.0,
 
 def test_qualify_fresh_stationary_reference(monkeypatch: pytest.MonkeyPatch) -> None:
     m = make_monitor(monkeypatch, shift=15.0)
-    assert m._qualify_resume_baseline(0) == 1015.0
+    assert m._qualify_resume_baseline(0) == 1000.0
     assert m._resume_capture is None
     cast(Mock, m.gcode).run_script_from_command.assert_called_once_with("M400")
 

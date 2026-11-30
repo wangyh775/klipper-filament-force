@@ -8,17 +8,17 @@ from filament_force.strategies import (DetectorSession, SpeedBinModelSource,
 import pytest
 
 
-def evidence() -> ContinuousEvidence:
+def evidence(window_mm: float = 1., distance: float = 30.) -> ContinuousEvidence:
     book = ToolForceBook(2, 16, 5)
     for _ in range(5):
         book.bins[1].append(1000.)
         book.runout.append(1000.)
     model = SpeedBinModelSource(book, (1.,), {}, -1)
-    session = DetectorSession(300., EWindowAccumulator(1., .05),
+    session = DetectorSession(300., EWindowAccumulator(window_mm, .05),
         AbsoluteForceStrategy(AbsoluteForceConfig(4000., .15, .05)),
         StatisticalForceStrategy(model, StatisticalConfig(), allow_learning=False),
         -1, 5, .05, .1, 3)
-    return ContinuousEvidence(session, 2., 0., 30.)
+    return ContinuousEvidence(session, 2., 0., distance)
 
 
 def feed(d: ContinuousEvidence, force: float, start: int = 0, end: int = 200) -> None:
@@ -146,3 +146,40 @@ def test_new_job_does_not_restore_old_gcode_state() -> None:
                              restore_ready=lambda: False)
     assert commands[-1] == "M400"
     assert not any(c.startswith("RESTORE_GCODE_STATE") for c in commands)
+
+
+@pytest.mark.parametrize(
+    "tail_force,first_sample,last_sample,end_print_time,expected",
+    [
+        (1300., 0, 1201, 12., Diagnosis.FLOW_COMPATIBLE),
+        (2300., 0, 1201, 12., Diagnosis.INCONCLUSIVE),
+        (1300., 20, 1201, 12., Diagnosis.INCONCLUSIVE),
+        (1300., 0, 1200, 12., Diagnosis.INCONCLUSIVE),
+        (1300., 0, 1201, 12.01, Diagnosis.INCONCLUSIVE),
+    ],
+)
+def test_finalize_requires_motion_edges_and_healthy_tail(
+    tail_force: float, first_sample: int, last_sample: int,
+    end_print_time: float, expected: Diagnosis,
+) -> None:
+    d = evidence(window_mm=7., distance=24.)
+    d.start_print_time = 0.
+    for i in range(first_sample, last_sample):
+        t = i / 100.
+        d.note(Sample(t, 1300. if t <= 10.5 else tail_force), t * 2.)
+    assert d.finalize(end_print_time, 24.) is expected
+    assert d.finalize(end_print_time, 24.) is expected
+    if first_sample == 0 and last_sample == 1201 and end_print_time == 12.:
+        assert len(d.windows) == 3
+        assert d.journal.windows[-1]["partial"]
+        assert d.journal.windows[-1]["force_g"] == pytest.approx(tail_force - 300.)
+
+
+def test_stationary_samples_do_not_dilute_anomalous_tail() -> None:
+    d = evidence(window_mm=7., distance=24.)
+    feed(d, 1300., end=1051)
+    feed(d, 2300., start=1051, end=1201)
+    for i in range(1201, 1290):
+        d.note(Sample(i / 100., 1300.), 24.)
+    assert d.finalize(12., 24.) is Diagnosis.INCONCLUSIVE
+    assert d.journal.windows[-1]["force_g"] == pytest.approx(2000.)

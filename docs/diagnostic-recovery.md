@@ -55,6 +55,11 @@ and remains paused after drain; ordinary PAUSE does not cancel native G1.
 The distance requires hardware worst-case qualification, and the timeout is
 an evidence deadline, not a cancellation mechanism.
 
+Sample coverage must span the entire move. Score any remaining partial distance
+window before authorizing recovery. An abnormal or unqualified tail keeps the
+job paused. Failed automatic verification preserves a valid job tare so the
+operator can still perform a supervised manual recovery.
+
 ## Recovery
 
 Layer 1: small positive Z gap increments (default 0.02 mm), maximum three and 0.06 mm total, cooldown and explicit homing/layer checks. After each successful resume compare the normalized excess force against the frozen reference. Stop when the required healthy windows arrive; retry only when there is a demonstrable improvement (initial experimental target 15%) and remaining budget. If there is no improvement, or a hard limit or low-force event during verification, remain paused.

@@ -562,7 +562,6 @@ def test_h_hard_force_dwell_does_not_span_sample_gap(
     monitor: FilamentForce, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Exercise actual sensor callback, not just the pure dwell helper."""
-    from filament_force.protection import StableBaseline
     reactor = cast(Mock, monitor.reactor)
     monitor._estimated_print_time = lambda now: now
     monitor.sample_max_age_s = 1.
@@ -577,7 +576,6 @@ def test_h_hard_force_dwell_does_not_span_sample_gap(
     monitor._force_ref_locked = True
     monitor._force_ref = 1000.
     monitor._seen_forward_e = True
-    monitor._baseline = StableBaseline()
     monitor._unretract_remaining = 0.
     monitor._e_idle_since = None
     monitor._last_bin = 0
@@ -692,3 +690,133 @@ def test_continuous_diagnosis_without_qualified_distance_submits_no_motion(
     assert monitor._recovery.state is RecoveryState.FAILED
     event.assert_any_call("diagnosis_result", result="inconclusive",
                           reason="diagnostic_distance_unqualified")
+
+
+def test_manual_resume_available_after_auto_verification_timeout(
+    monitor: FilamentForce, gcode: Mock, stats: Mock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stats.get_status.return_value = {"state": "paused"}
+    monitor.actions.set_pending(tool=0, target=400., reason="jam")
+    monitor._pause_context.request("jam", None)
+    monitor._pause_context.acknowledge()
+    monitor._diag = FreeAirDiagnostic()
+    monitor._force_ref = -2000.
+    monitor._force_ref_locked = True
+    monitor.tare_mode = "auto"
+    monitor.last_msg = "jam"
+    monitor._sample_health = SampleHealth(last_host=10.)
+    monitor.sensor_timeout_s = 1.
+    monitor._restored_bins = {}
+    cast(Mock, monitor.reactor).monotonic.return_value = 10.
+    monkeypatch.setattr(monitor, "_book_for", Mock())
+    monkeypatch.setattr(monitor, "_arm", Mock())
+    monkeypatch.setattr(monitor, "_execute_fault_resume", Mock())
+    monkeypatch.setattr(monitor, "_wait_fault_resume_ack", Mock(return_value=True))
+    monkeypatch.setattr(monitor, "_acknowledge_fault_resume", Mock())
+
+    monitor._pause_recovery("verification timeout", 0, 400.)
+    assert monitor._force_ref_locked
+    assert monitor._force_ref == -2000.
+    gcmd = Mock()
+    gcmd.get.return_value = None
+    gcmd.error.side_effect = RuntimeError
+    monitor.cmd_FILAMENT_FORCE_RESUME(gcmd)
+    cast(Mock, monitor._execute_fault_resume).assert_called_once_with(None, "manual")
+    assert monitor._recovery.state is RecoveryState.MONITORING
+
+
+@pytest.mark.parametrize("tail_force,should_resume", [(1300., True), (2300., False)])
+def test_diagnostic_command_uses_final_tail_before_recovery(
+    monitor: FilamentForce, gcode: Mock, stats: Mock, monkeypatch: pytest.MonkeyPatch,
+    tail_force: float, should_resume: bool,
+) -> None:
+    from filament_force.detection_pipeline import ToolForceBook
+    from filament_force.events import EventJournal
+    from filament_force.signal_core import Sample
+
+    stats.get_status.return_value = {"state": "paused"}
+    monitor.actions.set_pending(tool=0, target=400., reason="jam")
+    monitor._diag = FreeAirDiagnostic(reference=300.)
+    monitor._diag_attempted = monitor._diag_first_layer = False
+    monitor._diag_trip_source = "hard"
+    monitor.diagnostic_enabled = True
+    monitor.diagnostic_match_speed = False
+    monitor.diagnostic_limit = 0.
+    monitor.diagnostic_speed = monitor._incident_speed = 2.
+    monitor.diagnostic_max_extrusion = 24.
+    monitor.diagnostic_timeout = 60.
+    monitor.diagnostic_healthy_windows = 3
+    monitor.oh_shit_force = 4000.
+    monitor.jam_dwell_s = .15
+    monitor._force_ref_locked = True
+    monitor._force_ref = 300.
+    monitor.speed_bin_edges = (1.,)
+    monitor._restored_bins = {}
+    monitor.high_sigma = 4.
+    monitor.min_delta_g = 15.
+    monitor.confirm_windows = 3
+    monitor.recover_windows = 2
+    monitor.drop_ratio = .35
+    monitor.runout_max_level_g = 80.
+    monitor.sigma_jam = True
+    monitor.confirm_max_gap_s = 30.
+    monitor.detection_length = 7.
+    monitor.rolling_window = .05
+    monitor.window_min_samples = 5
+    monitor.window_max_sample_gap_s = .05
+    monitor.poll_interval = .25
+    monitor.sample_max_age_s = 1.
+    monitor.sensor_timeout_s = 2.
+    monitor._event_journal = EventJournal()
+    monitor._client_attached = True
+    monitor._spike.active = False
+    monitor._cal = OhShitCal()
+    monkeypatch.setattr(monitor, "_load_cell", Mock(), raising=False)
+    monkeypatch.setattr(monitor, "_extruder", Mock(), raising=False)
+    monkeypatch.setattr(monitor, "_estimated_print_time", lambda t: t, raising=False)
+    monkeypatch.setattr(monitor, "_sample_health", Mock(age=lambda _t: .01), raising=False)
+    monkeypatch.setattr(monitor, "_diagnostic_ready", lambda _generation: True)
+
+    book = ToolForceBook(2, 16, 5)
+    for _ in range(5):
+        book.bins[1].append(1000.)
+        book.runout.append(1000.)
+    monkeypatch.setattr(monitor, "_book_for", lambda _tool: book)
+    toolhead = Mock()
+    toolhead.check_busy.side_effect = [(0., 1., True), (13., 14., True)]
+    toolhead.get_position.return_value = [0., 0., 1., 0.]
+    toolhead.get_extruder.return_value = monitor._extruder
+    cast(Mock, monitor.printer).lookup_object.side_effect = lambda name, default=None: {
+        "toolhead": toolhead, "print_stats": stats,
+    }.get(name, default)
+    position = 0.
+    reactor = cast(Mock, monitor.reactor)
+    reactor.monotonic.return_value = 1.
+    monkeypatch.setattr(monitor, "_extruder_pos", lambda _t: position)
+
+    def submit(script: str) -> None:
+        nonlocal position
+        if script.startswith("G1 E"):
+            evidence = monitor._continuous_diag
+            assert evidence is not None
+            for i in range(1201):
+                position = i / 50.
+                load = 1300. if position <= 21. else tail_force
+                evidence.note(Sample(1. + i / 100., load), position)
+            reactor.monotonic.return_value = 14.
+
+    gcode.run_script_from_command.side_effect = submit
+    publish, resume = Mock(), Mock()
+    monkeypatch.setattr(monitor, "_publish_event", publish)
+    monkeypatch.setattr(monitor, "_resume_after_diagnosis", resume)
+    gcmd = Mock()
+    gcmd.get_int.side_effect = lambda name, default=0, **kwargs: (
+        1 if name in ("CLEARANCE", "RECOVER") else default)
+    gcmd.error.side_effect = lambda detail: RuntimeError(detail)
+    monitor.cmd_FILAMENT_FORCE_DIAGNOSE(gcmd)
+    expected = "flow_compatible" if should_resume else "inconclusive"
+    event = next(call for call in publish.call_args_list if call.args == ("diagnosis_result",))
+    assert event.kwargs["result"] == expected
+    assert event.kwargs["reference_compatible"] is should_resume
+    assert resume.called is should_resume
+    assert monitor._continuous_diag is None

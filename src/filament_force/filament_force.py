@@ -46,7 +46,7 @@ from .recovery import Recovery, RecoveryState
 from .z_ownership import ZOwnership
 from .pause_context import PauseContext
 from .events import EventJournal
-from .protection import SampleHealth, StableBaseline
+from .protection import SampleHealth
 from .tare import TareCapture
 from . import tare_controller
 from .section_config import SectionConfig, diagnostic_overrides
@@ -140,6 +140,7 @@ class FilamentForce:
     _note_stability = recovery_controller._note_stability
     cmd_FILAMENT_FORCE_RESUME = recovery_controller.cmd_FILAMENT_FORCE_RESUME
     cmd_FILAMENT_FORCE_TARE = tare_controller.cmd_FILAMENT_FORCE_TARE
+    _sync_tare_job = tare_controller._sync_tare_job
     # protection_controller
     _unlock_baseline = protection_controller._unlock_baseline
     _protection_watchdog = protection_controller._protection_watchdog
@@ -305,7 +306,7 @@ class FilamentForce:
         self.rolling_window: float = config.getfloat("rolling_window", 0.05, above=0.0)
         self.baseline_time: float = config.getfloat("baseline_time", 0.15, above=0.0)
         self.baseline_max_span_g = config.getfloat("baseline_max_span_g", 100.0, above=0.0)
-        self.baseline_timeout_s = config.getfloat("baseline_timeout_s", 3.0, above=0.0)
+        config.getfloat("baseline_timeout_s", 3.0, above=0.0)  # legacy CFG
         self.sensor_timeout_s = config.getfloat("sensor_timeout_s", 2.0, above=0.0)
         self.sample_max_age_s = config.getfloat("sample_max_age_s", 1.0, above=0.0)
         self.window_max_sample_gap_s = config.getfloat("window_max_sample_gap_s", 0.05, above=0.0)
@@ -314,13 +315,17 @@ class FilamentForce:
         self._window_quality = "unknown"
         self._invalid_windows = 0
         self._sample_health = SampleHealth()
-        self._baseline = StableBaseline()
-        # Keep the legacy automatic software tare for existing configurations.
+        # Both legacy mode names use the qualified tare command.
         self.tare_mode = config.getchoice("tare_mode", {"auto": "auto", "manual": "manual"}, "auto")
         self.tare_duration = config.getfloat("tare_duration", 1.0, above=0.0, maxval=5.0)
+        self.tare_reference_g: float | None = config.getfloat("tare_reference_g", None)
+        self.tare_reference_tolerance_g = config.getfloat(
+            "tare_reference_tolerance_g", 100.0, above=0.0)
+        if ((self.tare_reference_g is not None and not math.isfinite(self.tare_reference_g))
+                or not math.isfinite(self.tare_reference_tolerance_g)):
+            raise config.error("filament_force: tare reference and tolerance must be finite")
         self._tare_capture: TareCapture | None = None
-        self._explicit_tare = False
-        self._baseline_wait_since: float | None = None
+        self._tare_job: tuple[str, float] | None = None
         self._watchdog_started: float | None = None
         self._protection_queued = False
         self._protection_generation: int | None = None
@@ -409,7 +414,6 @@ class FilamentForce:
         self._force_ref: float = 0.0
         self._force_ref_locked: bool = False
         self._seen_forward_e: bool = False
-        self._idle_confirmed: bool = False
         self._last_force: float = 0.0
         self._e_idle_since: float | None = None
         self._last_idle_s: float = 0.0
@@ -436,6 +440,7 @@ class FilamentForce:
 
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
         self.printer.register_event_handler("print_stats:reset", self._handle_job_reset)
+        self.printer.register_event_handler("print_stats:start_printing", self._sync_tare_job)
         self.printer.register_event_handler("klippy:shutdown", self._handle_model_shutdown)
         self.printer.register_event_handler("klippy:disconnect", self._handle_model_disconnect)
         for event in (
@@ -593,6 +598,8 @@ class FilamentForce:
             self.last_msg = f"load cell resolve failed: {exc}"
             self._load_cell = None
         self._extruder = self.printer.lookup_object(self.extruder_name, None)
+        if self.printer.lookup_object("print_stats", None) is not None:
+            tare_controller.PrintExtrusionGuard(self)
         mcu = self.printer.lookup_object("mcu", None)
         if mcu is not None:
             self._estimated_print_time = mcu.estimated_print_time
@@ -658,10 +665,7 @@ class FilamentForce:
         self._window.reset()
         if hasattr(self, "_event_journal"):
             self._event_journal.clear_trace()
-        # A prequalified baseline belongs to this automatic recovery only.
-        if not (self._force_ref_locked and (getattr(self, "_explicit_tare", False)
-                or self._recovery.state in (RecoveryState.RESUMING, RecoveryState.VERIFYING))):
-            self._unlock_baseline()
+        self._jam_above_since = None
         self._last_force = 0.0
         self._e_idle_since = None
         self._last_idle_s = 0.0
@@ -761,18 +765,6 @@ class FilamentForce:
                 self._cal.note(sample.force)
                 continue
             self._spike.note_force(sample.force)
-            if (
-                not self._spike.active
-                and getattr(self, "tare_mode", "auto") == "auto"
-                and not self._force_ref_locked
-                and not self._seen_forward_e
-                and self._idle_confirmed
-            ):
-                ref = self._baseline.note(sample, self.baseline_time, self.baseline_max_span_g)
-                if ref is not None:
-                    self._force_ref = ref
-                    self._force_ref_locked = True
-                    self._baseline_wait_since = None
             # NB: poll_interval_ms lag (default 250ms) before idle is
             # visible here. Hops shorter than that still mix in. Do not
             # include samples once poll has marked E idle - time-average
@@ -795,7 +787,6 @@ class FilamentForce:
     def _note_idle(self, eventtime: float) -> None:
         self._live_e_speed = 0.0
         self._live_e_at = None
-        self._idle_confirmed = True
         if self._e_idle_since is None:
             self._e_idle_since = eventtime
         idle_s = eventtime - self._e_idle_since
@@ -835,7 +826,6 @@ class FilamentForce:
         )
         if reset_win:
             self._window.reset()
-            self._idle_confirmed = True
             if self._e_idle_since is None:
                 self._e_idle_since = eventtime
             return next_time
@@ -856,14 +846,11 @@ class FilamentForce:
                 self._after_idle = True
             self._window.note_idle(self._last_idle_s, self.idle_reset_s)
         self._e_idle_since = None
-        self._idle_confirmed = False
         if not self._force_ref_locked:
-            # Do not lock ref=0 (or a partial motion average). |F-0| is
-            # the cell preload (~2kg) and trips HIGH against a learned
-            # filament band. Wait for E-idle samples in _force_client.
-            self._baseline.reset()
-            if self._baseline_wait_since is None:
-                self._baseline_wait_since = eventtime
+            # Fallback for moves issued directly to the toolhead, outside G-code.
+            if self.actions.is_printing():
+                self._seen_forward_e = True
+                protection_controller.queue_protection(self, eventtime, "force baseline unavailable")
             return next_time
         self._seen_forward_e = True
 
@@ -1160,6 +1147,8 @@ class FilamentForce:
             raise gcmd.error("filament_force: TEST_RUNOUT refused (busy)")
         if self._load_cell is None:
             raise gcmd.error("filament_force: TEST_RUNOUT refused (no load cell)")
+        if not self._force_ref_locked:
+            raise gcmd.error("filament_force: TEST_RUNOUT requires a qualified hot tare")
         if not self._armed:
             self._arm()
         forward = force_signal.forward_e_for_test_runout(
@@ -1727,7 +1716,7 @@ class FilamentForce:
 
     cmd_FILAMENT_FORCE_SUPPRESS_help = (
         "Suppress scoring during probe/toolchange: "
-        "FILAMENT_FORCE_SUPPRESS ENABLE=0|1"
+        "FILAMENT_FORCE_SUPPRESS ENABLE=0|1 [REVALIDATE=1]"
     )
 
     def cmd_FILAMENT_FORCE_SUPPRESS(self, gcmd: GCodeCommand) -> None:
@@ -1738,7 +1727,8 @@ class FilamentForce:
         self._window.reset()
         self._e_idle_since = self.reactor.monotonic()
         if not self.suppress:
-            self._unlock_baseline()
+            if gcmd.get_int("REVALIDATE", 0, minval=0, maxval=1):
+                self._unlock_baseline()
             self._unretract_remaining = 0.0
             self._after_idle = False
         self._ff_log("suppress", {"on": 1 if self.suppress else 0})

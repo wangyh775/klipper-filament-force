@@ -8,6 +8,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 from . import force_model
 from .model_store import snapshot
+from .tare import TARE_STRATEGY_VERSION
 
 if TYPE_CHECKING:
     from .filament_force import FilamentForce
@@ -26,6 +27,12 @@ def _model_fingerprint(self: FilamentForce) -> dict[str, object]:
         "min_e_speed": self.min_e_speed,
         "rolling_window": self.rolling_window,
         "baseline_time": self.baseline_time,
+        "tare_strategy": {
+            "version": TARE_STRATEGY_VERSION,
+            "duration_s": self.tare_duration,
+            "reference_g": self.tare_reference_g,
+            "reference_tolerance_g": self.tare_reference_tolerance_g,
+        },
         "baseline_max_span_g": self.baseline_max_span_g,
         "sample_max_age_s": self.sample_max_age_s,
         "window_max_sample_gap_s": self.window_max_sample_gap_s,
@@ -49,7 +56,7 @@ def _load_model_store(self: FilamentForce) -> None:
     )
     self._model_load_state = result.state
     self._model_saved_at = result.saved_at
-    if result.state == "loaded":
+    if result.state in ("loaded", "legacy_tare"):
         self.books = result.books
         for tool, book in self.books.items():
             for index, hist in enumerate(book.bins):
@@ -62,8 +69,8 @@ def _load_model_store(self: FilamentForce) -> None:
             else:
                 book.runout.reset()
         logging.info(
-            "filament_force model_store loaded %d tool(s); bins require validation",
-            len(self.books),
+            "filament_force model_store %s: %d tool(s); bins require validation",
+            result.state, len(self.books),
         )
     elif result.state not in ("missing", "disabled"):
         logging.warning(
@@ -79,7 +86,7 @@ def _model_save_status(self: FilamentForce) -> str:
         return "pending"
     if self._model_save_error is not None:
         return "failed"
-    if self._model_saved_at is not None or self._model_load_state == "loaded":
+    if self._model_saved_at is not None or self._model_load_state in ("loaded", "legacy_tare"):
         return "saved"
     return "not_saved"
 
