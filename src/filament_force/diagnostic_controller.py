@@ -84,7 +84,6 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     ):
         raise gcmd.error("filament_force: diagnosis unavailable or already attempted")
     limit = self.oh_shit_force
-    stats_config = primary_statistical(self)
     generation = self._diag_generation
     if not self._diagnostic_ready(generation):
         detail = "Requires paused jam, same active tool and original hotend temperature"
@@ -105,11 +104,12 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
     distance = math.floor(self.diagnostic_max_extrusion * 1e6) / 1e6
     try:
         validate_extrusion(distance, speed, self.diagnostic_timeout,
-                           self.detection_length * max(stats_config.confirm_windows,
+                           self.detection_length * max(self.confirm_windows,
                                                       self.diagnostic_healthy_windows))
     except ValueError as exc:
         _diagnosis_preflight_failed(self, generation, "diagnostic_distance_unqualified", str(exc))
         raise gcmd.error(str(exc))
+    stats_config = primary_statistical(self)
     book = self._book_for(self.active_tool)
     key = self.active_tool if self.active_tool >= 0 else -1
     source = make_speed_bin_source(book, self.speed_bin_edges, self._restored_bins, key)
