@@ -203,7 +203,6 @@ def test_watchdog_stops_print_when_stream_is_stale(
     monitor._watchdog_started = 0.0
     monitor._protection_queued = False
     monitor._force_ref_locked = False
-    monitor._baseline_wait_since = None
     monitor._diag = FreeAirDiagnostic()
     monitor._cal = OhShitCal()
     monitor._spike.active = False
@@ -379,7 +378,6 @@ def test_d_fault_resume_macro_continues_print_after_sensor_stops(monitor: Filame
     monitor._watchdog_started = 0.0
     monitor._protection_queued = False
     monitor._force_ref_locked = True
-    monitor._baseline_wait_since = None
     monitor._diag = FreeAirDiagnostic()
     monitor._cal = OhShitCal()
     monitor._spike.active = False
@@ -415,7 +413,6 @@ def test_protection_escalates_if_pause_callback_cannot_acquire_mutex(monitor: Fi
     monitor._watchdog_started = 0.0
     monitor._protection_queued = False
     monitor._force_ref_locked = True
-    monitor._baseline_wait_since = None
     monitor._recovery.state = RecoveryState.RESUMING
     monitor._protection_watchdog(3.0)
     monitor._protection_watchdog(4.9)
