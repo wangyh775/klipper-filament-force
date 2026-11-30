@@ -1,6 +1,6 @@
 # 统一堵头二次诊断与有限恢复
 
-简体中文 | [English](diagnostic-recovery.md)
+简体中文 | [English](DIAGNOSTIC.md)
 
 ## 设计约束（实验功能）
 
@@ -14,6 +14,10 @@
 - FILAMENT_FORCE_CONFIRMED_JAM_ACTION：重复浮空高阻力时调用；默认提示并保持暂停。自定义通知或清堵需独立验证，不得直接恢复打印。
 
 第一策略必须确保喷嘴远离床面和打印件、运动路径安全、废料妥善收集。自动诊断需要 M400 后显式确认 FILAMENT_FORCE_DIAG_READY CLEARANCE=1。默认不授权。仍支持人工确认后执行 FILAMENT_FORCE_DIAGNOSE CLEARANCE=1。
+
+![统一诊断路径](media/zh-CN/05-strategies.svg)
+
+![浮空受力解释](media/zh-CN/06-free-air.svg)
 
 ## 状态机
 
@@ -51,12 +55,14 @@ MONITORING（监控）→ PREPARING（暂停准备）→ WAITING_DIAGNOSIS（等
 
 ## 验证与限制
 
-覆盖两种检测来源、两套策略、缺少浮空授权、未学习模型、高力/低力/混合/缺样本结果、重试上限、验证超时、取消/重启、过期回调以及模型保留。Z 偏移必须在兼容恢复路径中验证，并避免撤销用户自己的偏移。自动诊断、恢复与首层补偿默认关闭，须先完成 CI 与实机验证。
+覆盖两种检测来源、两套策略、缺少浮空授权、未学习模型、高力/低力/混合/缺样本结果、重试上限、验证超时、取消/重启、过期回调以及模型保留。实机验证在线 Z 偏移的方向、轴限位、执行及撤销。自动诊断、恢复与首层补偿默认关闭，须先完成 CI 与实机验证。
 
 v0.2 通过 PR #7 整合至 PR #6；自动诊断要求明确安全浮空确认，自动恢复要求显式并实测兼容的 resume_gcode 或自定义 RESUME_ACTION。参见 [中文使用说明](../README.zh-CN.md)、[示例配置](../filament_force.cfg) 与 PR 验证状态。
 
-稳定健康打印默认 60 秒后重置连续恢复次数，保留单任务累计值。事件协议见 [events.md](events.md)。
+稳定健康打印默认 60 秒后重置连续恢复次数，保留单任务累计值。事件协议见 [事件协议](EVENTS.zh-CN.md)。
 
 ## Z 补偿事务
 
 先验证层号、Z 已归零和轴限位，再持久化补偿意图。提交原生 `SET_GCODE_OFFSET`，核对原点，并等运动时间越过该动作的末端后提交账本。确认失败时保留待核对记录。原点仍相符且任务结束时，仅撤销插件拥有的偏移。
+
+[配置](CONFIGURATION.zh-CN.md) · [恢复](RECOVERY.zh-CN.md) · [事件](EVENTS.zh-CN.md)

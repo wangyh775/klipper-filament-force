@@ -1,19 +1,24 @@
-# Diagnosis & recovery
+# Fault pause, recovery and online Z correction
 
-English | [简体中文](RECOVERY.zh-CN.md) · [Home](../README.md)
+English | [简体中文](RECOVERY.zh-CN.md) · [Home](../README.md) · [System architecture](ARCHITECTURE.md)
 
-> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+> Current v0.2 implementation. Diagrams are schematic; hardware qualification is outstanding.
 
-![Fig. 5. Both jam sources share one diagnosis path.](media/en/05-strategies.svg)
+## Independent fault lifecycle and execution hooks
 
-*Fig. 5. Both jam sources share one diagnosis path.*
-Core pauses before the weak preparation hook `FILAMENT_FORCE_JAM_ACTION`. Custom hook receives TOOL, SOURCE, FORCE_G, E_SPEED, TARGET, FIRST_LAYER. Only after a safe machine-specific park and M400 may it issue `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`. Default grants no clearance. `FILAMENT_FORCE_CONFIRMED_JAM_ACTION` handles repeated high free-air resistance and defaults to a paused message; adds DIAG_MEAN_G, DIAG_PEAK_G, RESULT. Runout remains separate.
+Native PAUSE/RESUME are unchanged. FILAMENT_FORCE_PAUSE requests a module-owned pause (manual reason, no fabricated jam); automatic detections use the same internal path. FILAMENT_FORCE_RESUME authorizes manual recovery only of an acknowledged module-owned pause, not a normal pause. Automatic recovery shares the execution hook. Already-paused external jobs are not claimed.
 
-![Fig. 6. Physical interpretation; not proof of flow.](media/en/06-free-air.svg)
+```ini
+[gcode_macro FILAMENT_FORCE_PAUSE_ACTION]
+gcode:
+    PAUSE
 
-*Fig. 6. Physical interpretation; not proof of flow.*
+[gcode_macro FILAMENT_FORCE_RESUME_ACTION]
+gcode:
+    RESUME {("VELOCITY=" ~ params.VELOCITY) if "VELOCITY" in params else ""}
+```
 
-One finite native G1 E uses the inherited tare and frozen printing model with independent distance windows and shared strategies. No learning. Distance defaults to zero (refuse motion), speed to 3 mm/s. Hard-force dwell is shared, publishes a force-limit event immediately and retains pause after drain; PAUSE cannot revoke queued G1. Healthy force does not prove flow.
+Both are optional weak overrides; omit to use defaults. Default resume prefers an existing resume_gcode, otherwise native RESUME. Both receive REASON; resume receives MODE and optional VELOCITY. Never call a lifecycle command from its own hook. Acknowledge actual pause/resume; resume waits up to 2 s for print_stats after clearing native pause. Error/timeout retains the fault latch and safety escalation. The native RESUME command is not intercepted; watchdog detects bypass, not instantaneously. Ordinary PAUSE during an existing fault pause is not distinguishable from a duplicate without macro cooperation. Never reset a pending fault. pause_context retains pause_id, owner, reason, incident, phase and acknowledgements; resumed is historical, job reset clears it. Only acknowledged transitions publish module pause/resume events.
 
 ## Online correction
 
@@ -33,3 +38,13 @@ active tool, matching speed and temperature, and a drained move. Early-layer
 faults wait for manual recovery. A later-layer incident can resume with tested
 macros and explicit auto-resume enabled. The ordinary automatic resume budget
 defaults to 10 attempts per job.
+
+## Pre-resume baseline and budgets
+
+The recovery preparation macro runs before a stationary force check (0.8 s plus delivery allowance). Missing samples, motion, a context change, a force trip or drift from the job tare refuses automatic resume. Keep the original qualified tare. The automatic attempt is counted before preparation, including failed attempts. The defaults allow two consecutive automatic attempts and ten per job. Sustained healthy printing resets the consecutive budget while the job total persists. Verification uses the frozen reference and defaults to three healthy windows within 60 s.
+
+## Z transaction
+
+Online correction stages its intent in the persistent Z ledger, queues a native `SET_GCODE_OFFSET` move, verifies the observed origin and commits after the move's planned execution time. Ambiguous or incomplete records block automatic recovery. After a failed or restarted session, verify coordinates with the machine idle before using `FILAMENT_FORCE_Z_ACK CONFIRM=1`. This acknowledgement does not move the printer. On job exit, cleanup only subtracts the owned correction if the origin still matches.
+
+[Configuration](CONFIGURATION.md) · [Free-air diagnosis](DIAGNOSTIC.md) · [Protection](PROTECTION.md) · [Events](EVENTS.md) · [Acceptance](TESTING.md)

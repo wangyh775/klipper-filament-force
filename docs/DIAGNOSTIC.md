@@ -1,6 +1,6 @@
 # Unified jam diagnosis and bounded recovery
 
-[简体中文](diagnostic-recovery.zh-CN.md) | English
+[简体中文](DIAGNOSTIC.zh-CN.md) | English
 
 ## Design contract (experimental)
 
@@ -13,6 +13,10 @@ Two weak G-code strategies:
 - `FILAMENT_FORCE_CONFIRMED_JAM_ACTION`: after repeatable high free-air resistance, leave the job paused and report by default. Custom actions may notify or perform independently validated cleanup; must not resume the job directly.
 
 The first strategy must return with the nozzle clear of the bed and print, all axes safely positioned, and waste safely collected. For unattended diagnosis it must explicitly signal clearance using `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` after M400. The default does not grant clearance. Manual `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1` remains available.
+
+![Shared diagnosis path](media/en/05-strategies.svg)
+
+![Free-air interpretation](media/en/06-free-air.svg)
 
 ## State machine
 
@@ -61,9 +65,9 @@ faults wait for manual recovery. Later layers may use opt-in automatic resume.
 
 ## Validation
 
-Test both original trip sources, both strategy hooks, missing clearance, no learned model, high/low/mixed/no-sample diagnosis, capped attempts, verification timeout, cancel/restart, stale callbacks and preservation of learned histories. First-layer offsets must be applied in a verified resume path and removed without overwriting unrelated user adjustments. Hardware qualification is required before enabling unattended actions. Keep defaults conservative. The v0.2 integration is in PR #6 (including PR #7). Automatic diagnosis requires explicit safe-park acknowledgement, and automatic recovery requires an explicit tested resume_gcode or custom resume action. See README, configuration comments and the PR for validation status before enabling options.
+Test both original trip sources, both strategy hooks, missing clearance, no learned model, high/low/mixed/no-sample diagnosis, capped attempts, verification timeout, cancel/restart, stale callbacks and preservation of learned histories. Verify the sign, axis limits, execution and cleanup of online Z offsets on the machine. Hardware qualification is required before enabling unattended actions. Keep defaults conservative. The v0.2 integration is in PR #6 (including PR #7). Automatic diagnosis requires explicit safe-park acknowledgement, and automatic recovery requires an explicit tested resume_gcode or custom resume action. See README, configuration comments and the PR for validation status before enabling options.
 
-Reset the consecutive retry budget after a sustained healthy run (default 60 s), retaining a separate per-job total. See [event protocol](events.md).
+Reset the consecutive retry budget after a sustained healthy run (default 60 s), retaining a separate per-job total. See [event protocol](EVENTS.md).
 
 ## Z correction transaction
 
@@ -71,3 +75,5 @@ Check the layer, homing and Z limits before journaling intent. Submit the
 native `SET_GCODE_OFFSET`, verify the origin, and commit once the motion clock
 reaches the end of that move. Preserve an unresolved ledger on ambiguity.
 Job cleanup subtracts only the owned offset when the origin still matches.
+
+[Configuration](CONFIGURATION.md) · [Recovery](RECOVERY.md) · [Events](EVENTS.md)

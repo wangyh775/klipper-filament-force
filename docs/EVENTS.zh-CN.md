@@ -1,6 +1,6 @@
 # 公开事件协议（schema 1）
 
-[English](events.md) | [简体中文](events.zh-CN.md)
+[English](EVENTS.md) | [简体中文](EVENTS.zh-CN.md)
 
 Filament Force 是独立 Klippy Extra。本地检测、暂停、恢复及事件生产不依赖 Moonraker 或任何事件消费方。提供 Klippy 内部事件、Moonraker 标准对象状态队列以及可选的独立 Moonraker 通知。可选组件只订阅和广播，不执行打印机指令、不路由到外部服务、不需要额外常驻进程。
 
@@ -115,13 +115,27 @@ event_window_s: 30.0
 event_max_points: 512
 ```
 
+## 事件目录自动发现
+
+通过标准 Moonraker 状态查询或订阅新增的 `event_manifest` 字段，可在事件首次发生前读取生产端声明的事件类型与严重等级。无需任何消费方依赖。`event_enabled` 为 False 时目录为空。已有日志、事件 ID 和原生广播协议不变。新增事件时，在 `EVENT_SEVERITIES` 中声明即可支持提前发现；未声明的事件仍可在首次进入日志时被消费端发现。
+
+```bash
+curl -s 'http://127.0.0.1:7125/printer/objects/query?filament_force=event_manifest,events'
+```
+
+```json
+{"schema":1,"events":{"pause":{"severity":"warning"},"resume":{"severity":"info"}}}
+```
+
+上面为目录摘录，并非实际事件或打印状态。
+
 ## 投递语义
 
 组件广播首次订阅的保留快照及后续队列变化，在当前 Moonraker 进程按 boot_id、seq 去重。同一进程重连不会重复广播已见事件；Moonraker 重启可能重播最近 16 条事件。消费端应按 event_id 去重，连接后可查询有限历史。首次检测 incident_id=null，后续事件引用其 event_id。序号缺失可记录日志，但无法找回已淘汰数据。这是尽力广播，不提供持久化队列、逐客户端 ACK 或严格一次语义。Klippy 重启清空队列，断线、停机及长时间中断可能丢失事件。本地保护不等待通知投递。
 
 需要在目标打印机验证 Klipper/Moonraker API 集成及实际广播延迟。自动测试模拟 Moonraker 组件 API，不涉及实机运动。
 
-暂停恢复事件含 pause_id、pause_owner、pause_reason、pause_incident_id、pause_phase、pause_requested、pause_acknowledged、resume_acknowledged、resume_mode、print_state；原生 PAUSE/RESUME 状态保持不变，详见 [独立暂停恢复](pause-resume.md)。
+暂停恢复事件含 pause_id、pause_owner、pause_reason、pause_incident_id、pause_phase、pause_requested、pause_acknowledged、resume_acknowledged、resume_mode、print_state；原生 PAUSE/RESUME 状态保持不变，详见 [独立暂停恢复](RECOVERY.zh-CN.md)。
 
 
 ![故障前受力轨迹示意，非实测](media/zh-CN/11-trace.svg)
@@ -160,3 +174,7 @@ event_max_points: 512
 ## 连续诊断事件
 
 首次诊断超限发布 diagnosis_force_limit（单故障诊断只发一次），包含 force_g、force_limit_g、extruded_mm、commanded_extrusion_mm、diagnostic_window、action=remain_paused、immediate_cancel_supported=false。最终 diagnosis_result 包含窗口均值/峰值及完整有界轨迹，旧 pulse_* 字段仍作为兼容别名。剩余 G1 可能继续执行；事件不是运动急停确认。
+
+## 保护及状态转换可靠性
+
+断流、无基准或连续无效窗发 sensor_fault。字段含 reason、source=watchdog、sensor、tool、sensor_last_sample_age_s、baseline_locked、有限 window。独立故障新建关联，恢复中保留关联。recovery_failed 含 previous_state，统一失败入口进入 FAILED 或原因变化发出，相同转换去重。两事件含义独立。事件输入、返回及查询深复制，监听异常不阻塞本地暂停。停机遥测尽力发送。不依赖外部 Monitor/Hermes。
