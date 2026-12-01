@@ -1,79 +1,38 @@
-# Unified jam diagnosis and bounded recovery
+# Free-air diagnosis and recovery
 
-[简体中文](DIAGNOSTIC.zh-CN.md) | English
+[简体中文](DIAGNOSTIC.zh-CN.md) | English · [Home](../README.md)
 
-## Design contract (experimental)
+After a fault pause, diagnosis uses the same detector to see whether high resistance persists with the nozzle clear. Add `[filament_force_diagnostic]` to enable it. Automatic initiation and automatic resume are separate permissions.
 
-Keep the existing per-speed-bin force model, statistical confirmation and independent hard-force threshold. No new rebound detector, periodicity algorithm, free-air training model or automatic PA tuning.
+![Small gap, compatible free-air load and persistent resistance](media/en/06-free-air.svg)
 
-Both statistical HIGH and absolute-force trips (and persistent model-validation mismatch) enter the same JAM workflow. A hard trip is urgent evidence of overload, not proof of a nozzle obstruction. Stop the print before diagnosing. Runout retains its existing independent pause path.
+## Pause ownership and clearance
 
-Two weak G-code strategies:
-- `FILAMENT_FORCE_JAM_ACTION`: pre-diagnosis pause/park/clearance preparation. Preserve the existing name and parameters; add SOURCE and E_SPEED. Default is a no-op after core fault-pause acknowledgement; it does not invent a park location. Core enforces pause even if an overridden macro omits it.
-- `FILAMENT_FORCE_CONFIRMED_JAM_ACTION`: after repeatable high free-air resistance, leave the job paused and report by default. Custom actions may notify or perform independently validated cleanup; must not resume the job directly.
+The plugin confirms that it owns the pause before running the preparation action. Authorize clearance after verified parking and a clear waste path. The default action prompts the operator and retains the pause. Diagnosis requires the same tool, temperature and job tare, and freezes the model. See the [reference manual](CONFIGURATION.md#g-code-macros) for hooks and commands.
 
-The first strategy must return with the nozzle clear of the bed and print, all axes safely positioned, and waste safely collected. For unattended diagnosis it must explicitly signal clearance using `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` after M400. The default does not grant clearance. Manual `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1` remains available.
+## One continuous extrusion
 
-![Shared diagnosis path](media/en/05-strategies.svg)
+![Pause, clearance, one G1, windows and final partial segment](media/en/free-air-diagnosis-timing.svg)
 
-![Free-air interpretation](media/en/06-free-air.svg)
+One bounded native G1 E provides continuous evidence. Distance must cover at least `detection_length × max(confirm_windows, healthy_windows)` with allowance for usable travel. Evidence covers the start, middle and end, including the final partial segment. A force-limit trip or evidence timeout blocks recovery. Ordinary PAUSE cannot reliably cancel the queued extrusion, which drains while the pause is retained.
 
-## State machine
+## Diagnostic outcomes
 
-```mermaid
-flowchart TD
- A["Confirmed print jam"] --> B{"Eligible early-layer correction?"}
- B -->|yes| C["Apply online Z correction"]
- C --> D["Detect again after execution"]
- B -->|no| E["Pause and verify clearance"]
- E --> F{"Same detector in free air"}
- F -->|abnormal or insufficient| G["Stay paused"]
- F -->|compatible| H["Check layer and recovery eligibility"]
-```
+![Free-air outcomes lead to a retained pause or recovery checks](media/en/diagnosis-outcomes.svg)
 
+| Outcome | Action |
+|---|---|
+| Repeated high resistance | Run the confirmed-jam action and keep the print paused. |
+| Low, mixed or unqualified evidence | Keep paused for manual inspection of filament and sensing. |
+| Absolute force limit | Publish the limit event and retain the pause after the motion drains. |
+| Compatible with a trusted reference | Evaluate resume eligibility. Observe actual flow separately. |
 
-MONITORING → PREPARING → WAITING_DIAGNOSIS → DIAGNOSING → CONFIRMED_JAM / WAITING_RECOVERY / FAILED.
+Runout and protection use their own paths. A persistent model mismatch can cause a conservative pause, and a pending reference cannot authorize automatic recovery.
 
-With opt-in automatic recovery, WAITING_RECOVERY → RESUMING → VERIFYING → MONITORING or FAILED. No diagnostic or recovery samples train the normal model. Reset transient recovery state on cancellation, completion, new job, or shutdown. Preserve hard-force protection during printing and model-free force protection during the finite native move. Only one diagnostic per incident. Cap and count automatic retries per job; re-arm only after consecutive healthy windows. Unknown layer, unlearned speed, unstable baseline, missing samples, temperature change, or invalid recovery conditions never authorize automatic resumption.
+## Manual and bounded automatic recovery
 
-## Diagnosis
+- **Manual.** Resolve the cause, then use `FILAMENT_FORCE_RESUME` for the plugin-owned pause. The job tare, current tool and fresh samples must still qualify. Normal pauses use native resume.
+- **Automatic.** Opt in with `auto_resume_enabled`. The result, speed reference, tool, temperature, ownership, qualified action and budgets must permit resume. Unknown layers and `manual_recovery_layers` require manual handling. The pre-resume stationary capture lasts 0.8 s to check drift, motion and coverage while preserving the job tare.
+- **Verification.** Confirm actual resumed printing, then verify healthy windows against the frozen model. Defaults require three healthy windows in 60 s. Consecutive and per-job budgets are independent and include failures. Eligible repeated HIGH may re-enter diagnosis. LOW, timeout, inadequate evidence or action failure returns to a fault pause.
 
-One explicitly qualified finite native G1 E move inherits the job tare.
-Independent calculators reuse the frozen shared model, hard-force and statistical
-strategies. No diagnosis data trains the model. Untrusted/missing references
-cannot authorize recovery. Distance defaults to zero (refuse motion); speed
-is configurable or matched up to the ceiling. Force limit publishes immediately
-and remains paused after drain; ordinary PAUSE does not cancel native G1.
-The distance requires hardware worst-case qualification, and the timeout is
-an evidence deadline, not a cancellation mechanism.
-
-Sample coverage must span the entire move. Score any remaining partial distance
-window before authorizing recovery. An abnormal or unqualified tail keeps the
-job paused. Failed automatic verification preserves a valid job tare so the
-operator can still perform a supervised manual recovery.
-
-## Online Z correction and recovery
-
-In the first N layers, sustained absolute force uses the fixed step.
-Statistical HIGH can select force-error or fixed correction. The default
-fixed step and per-step cap are +0.05 mm. Both paths share three corrections
-and +0.15 mm per job. Once the queued offset has executed, the existing
-printing detector collects new evidence. A further jam with no remaining
-correction goes to fault pause. The subsequent floating diagnosis uses the
-same thresholds and confirmation rules with a frozen model. Early-layer
-faults wait for manual recovery. Later layers may use opt-in automatic resume.
-
-## Validation
-
-Test both original trip sources, both strategy hooks, missing clearance, no learned model, high/low/mixed/no-sample diagnosis, capped attempts, verification timeout, cancel/restart, stale callbacks and preservation of learned histories. Verify the sign, axis limits, execution and cleanup of online Z offsets on the machine. Hardware qualification is required before enabling unattended actions. Keep defaults conservative. The v0.2 integration is in PR #6 (including PR #7). Automatic diagnosis requires explicit safe-park acknowledgement, and automatic recovery requires an explicit tested resume_gcode or custom resume action. See README, configuration comments and the PR for validation status before enabling options.
-
-Reset the consecutive retry budget after a sustained healthy run (default 60 s), retaining a separate per-job total. See [event protocol](EVENTS.md).
-
-## Z correction transaction
-
-Check the layer, homing and Z limits before journaling intent. Submit the
-native `SET_GCODE_OFFSET`, verify the origin, and commit once the motion clock
-reaches the end of that move. Preserve an unresolved ledger on ambiguity.
-Job cleanup subtracts only the owned offset when the origin still matches.
-
-[Configuration](CONFIGURATION.md) · [Recovery](RECOVERY.md) · [Events](EVENTS.md)
+See the [user guide](USER_GUIDE.md) for operation and the [diagnostic section](CONFIGURATION.md#filament_force_diagnostic) for options.

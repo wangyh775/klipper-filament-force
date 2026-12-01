@@ -6,22 +6,11 @@ Filament Force is a standalone Klippy extra. Event production, local pause and r
 
 ## Optional native Moonraker notifications
 
-```bash
-cd ~/klipper-filament-force
-./install.sh ~/klipper --moonraker-dir ~/moonraker
-```
-
-Use the actual Klipper/Kalico and Moonraker checkout paths. The installer links a standalone component into moonraker/components, without modifying core source or automatically editing configuration. Add the section below to moonraker.conf and restart Moonraker while the printer is idle. If the component is not wanted, omit the option and section.
-
-```ini
-[filament_force_events]
-```
-
-```bash
-sudo systemctl restart moonraker
-```
+Follow [install and upgrade](INSTALL.md#optional-moonraker-notifications) to enable the optional component.
 
 Connect to the standard /websocket endpoint (normally port 7125), authenticate according to the server policy, and listen for these JSON-RPC notifications. No client-specific registration or subscription is required for the named notifications. The component registers notifications with Moonraker's register_notification API and uses a single internal objects subscription; it preserves the original payload.
+
+![Event queue, replay and consumer deduplication](media/en/event-delivery.svg)
 
 | Klippy | Moonraker | Meaning |
 |---|---|---|
@@ -135,7 +124,7 @@ The component broadcasts the retained initial snapshot and subsequent journal up
 
 Klipper/Moonraker API integration and actual broadcast latency require testing on the target printer. The supplied automated tests simulate Moonraker's component API; no physical printer motion is involved.
 
-Pause/resume events include pause_id, pause_owner, pause_reason, pause_incident_id, pause_phase, pause_requested, pause_acknowledged, resume_acknowledged, resume_mode and print_state. Native PAUSE/RESUME states are unchanged; see [independent pause/resume](RECOVERY.md).
+Pause/resume events include pause_id, pause_owner, pause_reason, pause_incident_id, pause_phase, pause_requested, pause_acknowledged, resume_acknowledged, resume_mode and print_state. Native PAUSE/RESUME states are unchanged; see [independent pause/resume](DIAGNOSTIC.md).
 
 
 ![Synthetic pre-trip trace; not measured data](media/en/11-trace.svg)

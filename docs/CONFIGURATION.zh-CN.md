@@ -1,165 +1,476 @@
-# 配置参数参考
+# filament_force 参考手册
 
-简体中文 | [English](CONFIGURATION.md)
+简体中文 | [English](CONFIGURATION.md) · [首页](../README.zh-CN.md)
 
-首次堵头判断仅有硬力与统计两种核心算法；滑动时间滤波、E 距离窗、模型历史及确认计数详见 [首次堵头检测算法与配置](JAM_DETECTION.zh-CN.md).
+本手册集中收录配置段、G-code 动作宏和控制台命令。每个配置段先给带简短注释的完整 INI，再按用途详细解释参数。
 
-按流程使用基础段 `[filament_force]`、可选的 `[filament_force_z_adjust]` 和 `[filament_force_diagnostic]`，并将动作放入独立配置段。以下默认值来自源码。仓库根目录的 [全功能示例](../filament_force.cfg) 显式启用了在线补偿、自动诊断和自动恢复，加载前按实机确认参数。受力单位为标定后的克力等效值（gf）。
+- [`[filament_force]` 基础配置与首次堵头](#filament_force)
+- [`[filament_force_z_adjust]` 首层动态补偿](#filament_force_z_adjust)
+- [`[filament_force_diagnostic]` 二次浮空诊断与自动恢复](#filament_force_diagnostic)
+- [`[filament_force_gcode]` 和独立宏](#filament_force_gcode)
+- [G-code 宏](#g-code-宏)
+- [命令参考](#命令参考)
+- [从旧配置升级](INSTALL.zh-CN.md#旧配置迁移)
 
-## 连接与信号
+**只做基础监控时，使用 `[filament_force]`。** 加入 Z 补偿段或浮空诊断段即启用对应功能。下文的 INI 展示实际写法。源码默认与示例值有差异时，参数说明会明确标出。仓库的[全功能示例](../filament_force.cfg)同时开启在线补偿、自动诊断和自动恢复，加载前按实机验证。
 
-| 参数 | 默认值 | 单位/约束 | 说明 | 运行时 SET |
-|---|---|---|---|---|
-| `sensor` | `load_cell_probe` | object | 已标定的称重对象，确认固件数据流接口。 | — |
-| `extruder` | `extruder` | object | 用于读取 E 轴位置及热端的挤出机对象。 | — |
-| `continuous_detection` | `True` | bool | 连续检测初始开关；空闲时不处于布防状态。 | ENABLE |
-| `detection_length` | `7.0` | mm; >0 | 每个检测窗口的正向耗材进给距离，不是 XY 距离。 | ✓ |
-| `min_e_speed` | `0.5` | mm/s; >0 | 参与评分的最低正向 E 轴速度。 | ✓ |
-| `rolling_window` | `0.05` | s; >0 | 受力滑动均值时间窗。 | — |
-| `poll_interval_ms` | `250` | ms; 50–2000 | 主机 E 轴位置轮询周期。 | — |
-| `idle_reset_s` | `0.3` | s; >0 | 清除未完成窗口的空闲间隔。 | ✓ |
-| `min_learn_s` | `1.5` | s; ≥0 | 空闲后首窗口最短时长；短线段同时跳过评分与学习。 | ✓ |
-| `baseline_time` | `0.15` | s; >0 | 用于硬力标定停留时间计算和模型指纹。 | — |
-| `baseline_max_span_g` | `100.0` | g; >0 | 基准力样本最大极差。 | — |
-| `tare_duration` | `1.0` | s; >0，≤5 | 热态去皮采样时长。 | — |
-| `tare_reference_g` | 未配置 | gf; 有符号 | 实测的热态卸载参考力，锁定前必填。 | — |
-| `tare_reference_tolerance_g` | `100.0` | gf; >0 | 去皮均值与参考力允许的偏差。 | — |
-| `sensor_timeout_s` | `2.0` | s; >0 | 数据流断流看门狗；保护暂停及升级。 | — |
-| `sample_max_age_s` | `1.0` | s; >0 | 相对 MCU 估计打印时间的样本最大时延。 | — |
-| `window_max_sample_gap_s` | `0.05` | s; >0 | 采样最大间隔，同时中断硬力持续时间证据。 | — |
-| `window_min_samples` | `5` | count; ≥2 | 有效窗口最少样本数。 | — |
+![基础段、可选段与独立的自动恢复授权](media/zh-CN/configuration-sections.svg)
 
-## 统计检测与保护
+力值单位 `gf` 表示标定后的克力。E 距离与 E 速度指耗材的进给距离和速度。
 
-| 参数 | 默认值 | 单位/约束 | 说明 | 运行时 SET |
-|---|---|---|---|---|
-| `speed_bins` | `1.0, 2.0, 4.0, 7.0` | mm/s; strictly increasing >0 | E 轴速度分组内部边界，默认五组。 | ✓ |
-| `history_n` | `16` | count; ≥5 | 每组及全局参考的滚动容量，应不小于学习成熟所需数量。 | ✓ |
-| `min_learn_windows` | `5` | count; ≥2 | 模型成熟所需窗口数，并非层数。 | ✓ |
-| `learn_from_layer` | `2` | 层号，≥1 | 开始接纳模型学习的层号。 | — |
-| `min_delta_g` | `15.0` | g; >0 | 标准差绝对下限及 LOW 的均值下限。 | ✓ |
-| `high_sigma` | `4.0` | ratio; >0 | 统计高力上限的标准差倍数。 | ✓ |
-| `sigma_jam` | `True` | bool | 启用统计 HIGH 堵头，硬力阈值独立。 | ✓ |
-| `statistical_strategy` | `statistical_force` | 检测器名称 | 统计评分策略。 | — |
-| `drop_ratio` | `0.35` | ratio; 0–1 | LOW 相对阈值上限比例。 | ✓ |
-| `runout_max_level_g` | `80.0` | g; ≥0 | LOW 绝对受力阈值上限。 | ✓ |
-| `confirm_windows` | `3` | count; ≥1 | 触发前连续有效异常窗口数。 | ✓ |
-| `recover_windows` | `2` | count; ≥1 | 清除疑似异常状态所需连续健康窗口。 | ✓ |
-| `confirm_max_gap_s` | `30.0` | s; >0 | 长时间间断或时间倒退时清除确认计数。 | — |
-| `oh_shit_force` | `4000.0` | g; >0 | 绝对力上限，必须实机验证，避免与 SAVE_CONFIG 重复定义。 | ✓ |
-| `jam_dwell_s` | `0.15` | s; >0 | 有效硬力持续超限时长。 | — |
+## [filament_force]
 
-## 模型持久化与日志
+基础段负责称重采样、热态去皮、首次堵头和断料检测。下面给出完整的 `[filament_force]`。热态参考力填入实测值，硬力阈值根据实机标定决定是否显式填写。
 
-| 参数 | 默认值 | 单位/约束 | 说明 | 运行时 SET |
-|---|---|---|---|---|
-| `model_persistence` | `True` | bool | 保存健康统计窗口。 | — |
-| `model_file` | `~/printer_data/config/filament_force_model.json` | path | 基础文件路径；非默认 profile 附加哈希。 | — |
-| `model_profile` | `default` | string | 探头结构、标定、材料或工艺改变时换标识，独立文件。 | — |
-| `model_save_interval` | `60.0` | s; >0 | 定时保存周期；模型成熟及任务结束也保存。 | — |
-| `debug_log` | `False` | bool | 详细窗口、跳过及验证日志仅写 klippy.log。 | ✓ |
-| `quiet` | `False` | bool | 隐藏常规控制台提示，不隐藏保护触发和保存失败。 | ✓ |
-| `z_ownership_file` | `~/printer_data/config/filament_force_z_ownership.json` | path | 独立坐标事务记录，未解决的所有权不可删除。 | — |
+```ini
+[filament_force]
+# 已标定的称重传感器对象
+sensor: load_cell_probe
+# 用于读取 E 轴位置和热端状态的挤出机
+extruder: extruder
+# 启动时开启连续监控
+continuous_detection: True
 
-## 主动复进检查与事件
+# 热态浮空且卸载时的有符号实测力，单位 gf
+# tare_reference_g: <实测有符号参考力>
+# 热态去皮采样时长，单位 s
+tare_duration: 1.0
+# 去皮均值与参考力的最大允许偏差，单位 gf
+tare_reference_tolerance_g: 100.0
+# 去皮采样的最大允许极差，单位 gf
+baseline_max_span_g: 100.0
+# 硬力标定停留时间的计算参数，单位 s
+baseline_time: 0.15
 
-| 参数 | 默认值 | 单位/约束 | 说明 | 运行时 SET |
-|---|---|---|---|---|
-| `probe_retract_mm` | `3.0` | mm; >0 | 主动耗材存在检查回抽距离。 | ✓ |
-| `probe_extra_prime_mm` | `0.2` | mm; ≥0 | 回抽后额外复进量。 | ✓ |
-| `probe_spike_g` | `50.0` | g; >0 | 耗材存在判断最小受力变化量。 | ✓ |
-| `probe_feedrate` | `30.0` | mm/s; >0 | 主动检查的 E 速度，程序乘60转换为 G-code F。 | ✓ |
-| `event_enabled` | `True` | bool | 启用 Klippy 原生事件和状态日志。 | — |
-| `event_window_s` | `30.0` | s; 1–60 | 事件前受力轨迹保留时长。 | — |
-| `event_max_points` | `512` | count; 16–2048 | 返回受力保峰降采样点数上限。 | — |
+# 绝对力阈值，单位 gf，使用实机标定值
+# oh_shit_force: 4000.0
+# 绝对力持续超限多久才确认，单位 s
+jam_dwell_s: 0.15
+# 开启统计高力堵头检测
+sigma_jam: True
+# 用于评分的统计检测器
+statistical_strategy: statistical_force
+# 统计高力阈值的标准差倍数
+high_sigma: 4.0
+# 统计标准差下限及低力参考均值下限，单位 gf
+min_delta_g: 15.0
+# 确认堵头需要连续多少个高力窗口
+confirm_windows: 3
+# 两个有效观测之间允许保留计数的最大间隔，单位 s
+confirm_max_gap_s: 30.0
+# 清除疑似异常或确认补偿有效所需的健康窗口数
+recover_windows: 2
+
+# 每个评分窗口需要的正向耗材进给距离，单位 mm
+detection_length: 7.0
+# 受力滑动平均时长，单位 s
+rolling_window: 0.05
+# 参与评分的最低正向进给速度，单位 mm/s
+min_e_speed: 0.5
+# 读取 E 轴指令位置的间隔，单位 ms
+poll_interval_ms: 250
+# 空闲多久后清除未完成窗口，单位 s
+idle_reset_s: 0.3
+# 空闲后首个窗口参与评分和学习所需的最短时长，单位 s
+min_learn_s: 1.5
+# 有效窗口需要的最少受力样本数
+window_min_samples: 5
+# 相邻受力样本允许的最大时间间隔，单位 s
+window_max_sample_gap_s: 0.05
+# 可用受力样本的最大时延，单位 s
+sample_max_age_s: 1.0
+# 称重数据断流多久后触发保护，单位 s
+sensor_timeout_s: 2.0
+
+# E 轴进给速度分组的边界，单位 mm/s
+speed_bins: 1.0, 2.0, 4.0, 7.0
+# 每组和全局模型的历史窗口容量
+history_n: 16
+# 模型成熟所需的有效窗口数
+min_learn_windows: 5
+# 开始接纳学习窗口的层号
+learn_from_layer: 2
+# 保存健康模型供重启后验证
+model_persistence: True
+# 模型文件的基础路径
+model_file: ~/printer_data/config/filament_force_model.json
+# 区分不同材料、喷嘴或工艺的模型标识
+model_profile: default
+# 定期保存模型的间隔，单位 s
+model_save_interval: 60.0
+
+# 低力断料判定的相对阈值上限
+drop_ratio: 0.35
+# 低力断料判定的绝对阈值上限，单位 gf
+runout_max_level_g: 80.0
+# 主动耗材检查的回抽距离，单位 mm
+probe_retract_mm: 3.0
+# 回抽后额外复进的距离，单位 mm
+probe_extra_prime_mm: 0.2
+# 判断耗材存在所需的最小力变化，单位 gf
+probe_spike_g: 50.0
+# 主动耗材检查的 E 轴速度，单位 mm/s
+probe_feedrate: 30.0
+
+# 记录检测窗口和模型验证的详细日志
+debug_log: False
+# 隐藏常规控制台提示
+quiet: False
+# 发布 Klippy 原生事件并记录事件状态
+event_enabled: True
+# 保留事件发生前的受力轨迹时长，单位 s
+event_window_s: 30.0
+# 事件轨迹降采样后的最大点数
+event_max_points: 512
+# 记录插件所加 Z 偏移的账本路径
+z_ownership_file: ~/printer_data/config/filament_force_z_ownership.json
+```
+
+### 设备与监控开关
+
+- `sensor` 已标定的称重对象。默认 `load_cell_probe`。
+- `extruder` 读取 E 轴指令位置及热端状态的挤出机对象。默认 `extruder`。
+- `continuous_detection` 启动时开启监控。运行时可用 FILAMENT_FORCE_SET ENABLE=0 或 ENABLE=1。默认 `True`。
 
 ### 热态去皮
 
-1. 在目标打印温度、喷嘴浮空、挤出机构确认卸载的工况下，运行
-   `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1`，记录有符号读数。
-2. 将实测值写入 `tare_reference_g`。在 `PRINT_START` 中，完成最后一次接触式探测并将喷嘴移至浮空位置后，
-   在首次正向打印挤出前调用 `FILAMENT_FORCE_TARE CONFIRM=1`。
-3. 普通暂停和堵头恢复沿用有效去皮。换刀或停放后空载需要重新验证去皮。
-   旧指纹匹配的模型可读入待验证状态，通过正常打印窗口复验后才可用于诊断和恢复。
+- `tare_reference_g` 热态、喷嘴浮空且挤出机构卸载时，实测的有符号参考力，单位 gf。默认未设置。正式打印前锁定去皮时必填。
+- `tare_duration` 去皮采样时长，单位 s，范围为 `0 < 值 ≤ 5`。默认 `1.0`。
+- `tare_reference_tolerance_g` 采样均值相对 tare_reference_g 允许的偏差，单位 gf，取正值。默认 `100.0`。
+- `baseline_max_span_g` 去皮采样内最大值与最小值允许相差的克力，取正值。默认 `100.0`。
+- `baseline_time` 用于计算硬力标定时的停留时间，单位 s，取正值。它也是模型指纹的一部分。默认 `0.15`。
 
-## 首层动态补偿
+在目标打印温度下，确认喷嘴浮空、挤出机构卸载，然后运行 `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1`，把有符号读数写入 `tare_reference_g`。每次打印在最后一次接触式探测完成、喷嘴移到浮空位置后、首次正向挤出前调用 `FILAMENT_FORCE_TARE CONFIRM=1`。暂停和故障恢复沿用有效去皮。换刀或空停靠后按[用户手册](USER_GUIDE.zh-CN.md)重新确认。
 
-加入 `[filament_force_z_adjust]` 即启用，省略整段即为基础监控模式。启用前验证正向 Z 补偿会增大喷嘴间隙，且切片能提供可信层号。补偿后沿用基础段的检测窗口及 `recover_windows` 验证。
+### 首次堵头检测
 
-| 参数 | 默认值 | 单位与范围 | 用途 |
-|---|---|---|---|
-| `z_adjust_first_layers` | `1` | 层数，≥1 | 从第 1 层起允许补偿的层数。 |
-| `first_layer_z_max_height` | 未设置 | mm，有限且 >0 | 可选的 G-code Z 高度上限。 |
-| `first_layer_z_step` | `0.05` | mm，>0 且 ≤0.05 | 单次固定正向补偿量。 |
-| `first_layer_z_max_total` | `0.15` | mm，>0 且 ≤0.2 | 累计补偿量上限。 |
-| `first_layer_z_max_adjustments` | `3` | 次，1–10 | 单任务最大补偿次数。 |
-| `first_layer_z_cooldown_s` | `10.0` | s，≥0 | 两次补偿的最短间隔。 |
-| `z_adjust_statistical_strategy` | `force_error` | `force_error` 或 `fixed` | 统计高力补偿策略。绝对力路径采用固定步长。 |
-| `z_adjust_force_slope_g_per_mm` | 未设置 | gf/mm，有限且 >0 | 实测力差与间隙斜率，使用 `force_error` 时必填。 |
+绝对力路径用持续超限时间确认。统计路径用连续高力窗口确认。两条路径的门控与时序见[首次堵头检测](JAM_DETECTION.zh-CN.md)。
 
-## 二次浮空诊断与自动恢复
+- `oh_shit_force` 相对去皮基准的绝对力阈值，单位 gf，取正值。4000 是源码默认值，机器阈值须实测。若 SAVE_CONFIG 已把实测值写入 printer.cfg，include 文件中保持省略。默认 `4000.0`。
+- `jam_dwell_s` 绝对力连续超限多久才触发，单位 s，取正值。默认 `0.15`。
+- `sigma_jam` 开启统计高力堵头检测。绝对力检测独立运行。默认 `True`。
+- `statistical_strategy` 用于统计评分的检测器名称。默认 `statistical_force`。
+- `high_sigma` 统计高力阈值的标准差倍数，取正值。增大后更难达到高力阈值。默认 `4.0`。
+- `min_delta_g` 统计计算的标准差绝对下限，也用于判断低力的参考均值下限，单位 gf，取正值。默认 `15.0`。
+- `confirm_windows` 确认堵头所需的连续有效高力窗口数，至少为 1。默认 `3`。
+- `confirm_max_gap_s` 相邻有效观测允许的最大间隔，单位 s，取正值。超出间隔或时间戳倒退时，清除已有确认计数。默认 `30.0`。
+- `recover_windows` 清除疑似异常和验证在线 Z 补偿所需的连续健康窗口数，至少为 1。默认 `2`。
 
-加入 `[filament_force_diagnostic]` 即启用故障暂停后的诊断。须实测整段排队挤出、温度、浮空间隙和出料路径。诊断沿用基础段的力阈值、持续时间和统计确认条件。默认三个有效的 7 mm 窗口至少需要 21 mm 可用进给，示例的 24 mm 仅供核对配置。普通 PAUSE 无法可靠取消已排队的原生 G1。[浮空诊断流程](DIAGNOSTIC.zh-CN.md)
+### 采样与检测窗口
 
-| 参数 | 默认值 | 单位与范围 | 用途 |
-|---|---|---|---|
-| `auto` | `False` | bool | 确认浮空间隙后自动发起诊断。 |
-| `match_speed` | `False` | bool | 匹配故障时速度，受配置速度限制。 |
-| `speed` | `3.0` | mm/s，0.5–6 | E 轴进给速度。 |
-| `extrusion_distance` | 必填 | mm，>0 且 ≤100 | 经实机验证的单条原生 G1 进给距离。 |
-| `timeout` | `60.0` | s，>0 且 ≤180 | 本次诊断证据的时限。 |
-| `healthy_windows` | `3` | 窗口数，≥1 | 诊断通过所需的可信健康窗口。 |
-| `diagnostic_max_sample_gap_s` | `0.05` | s，>0 | 恢复前静止采样的最大间隔。 |
-| `diagnostic_shutdown_on_limit` | `False` | bool | 恢复前静止采样超限时允许升级为停机。 |
-| `auto_resume_enabled` | `False` | bool | 诊断通过后独立授权自动恢复。 |
-| `manual_recovery_layers` | `1` | 层数，≥1 | 从第 1 层起必须人工恢复的层数。两项功能同时开启时，至少覆盖 `z_adjust_first_layers`。 |
-| `auto_resume_max_attempts` | `2` | 次，1–5 | 自动恢复连续尝试预算。 |
-| `auto_resume_job_max_attempts` | `10` | 次，1–100 | 单任务累计自动恢复预算。 |
-| `auto_resume_verify_windows` | `3` | 窗口数，≥1 | 恢复验证所需健康窗口。 |
-| `auto_resume_reset_s` | `60.0` | s，>0 | 重置连续预算所需的持续健康时间。 |
-| `recovery_verify_timeout` | `60.0` | s，>0 | 恢复验证超时。 |
+- `detection_length` 形成一个评分窗所需的耗材正向进给距离，单位 mm，取正值。默认 `7.0`。
+- `rolling_window` 受力滑动平均的时间窗，单位 s，取正值。默认 `0.05`。
+- `min_e_speed` 参与评分的最低正向进给速度，单位 mm/s，取正值。默认 `0.5`。
+- `poll_interval_ms` 轮询 E 轴指令位置的间隔，单位 ms，范围为 [50, 2000]。默认 `250`。
+- `idle_reset_s` 空闲超过这段时间后清除未完成的窗口，单位 s，取正值。默认 `0.3`。
+- `min_learn_s` 空闲后第一个窗口的最短时长，单位 s，允许为 0。窗口短于此值时跳过本窗评分和学习。默认 `1.5`。
+- `window_min_samples` 有效窗口所需的最小样本数，至少为 2。默认 `5`。
+- `window_max_sample_gap_s` 相邻采样的最大允许间隔，单位 s，取正值。超出此值时也会中断绝对力超限的持续计时。默认 `0.05`。
+- `sample_max_age_s` 相对 MCU 估计打印时间的最大样本时延，单位 s，取正值。默认 `1.0`。
+- `sensor_timeout_s` 断流看门狗时限，单位 s，取正值。超时触发保护流程。默认 `2.0`。
 
-## G-code 动作
+[保护流程](JAM_DETECTION.zh-CN.md#独立保护)说明了断流、采样失效和保护升级的条件。
 
-可选内联动作放在 `[filament_force_gcode]`，各项默认留空。自定义的 `[gcode_macro ...]` 保持独立。全功能示例包含恢复动作，使用前须验证本机 PAUSE/RESUME 路径。
+### 模型学习与保存
 
-| 参数 | 用途 |
+- `speed_bins` 速度分组的内部边界，单位 mm/s，要求正值且严格递增。默认四个边界把 E 轴进给分为五组。默认 `1.0, 2.0, 4.0, 7.0`。
+- `history_n` 每个速度组和全局模型的滚动历史容量，至少为 5，并应容纳成熟所需窗口数。默认 `16`。
+- `min_learn_windows` 模型成熟所需的有效窗口数，至少为 2。默认 `5`。
+- `learn_from_layer` 开始接纳模型学习的层号，至少为 1。前几层可使用已有的可信模型。默认 `2`。
+- `model_persistence` 保存健康受力样本，供重启后读回并验证。默认 `True`。
+- `model_file` 模型文件基础路径。默认 `~/printer_data/config/filament_force_model.json`。
+- `model_profile` 模型标识。非默认标识对应独立文件，实际路径可用 FILAMENT_FORCE_QUERY 查询。默认 `default`。
+- `model_save_interval` 定期保存间隔，单位 s，取正值。模型成熟及任务结束时也会保存。默认 `60.0`。
+
+更换材料、喷嘴、打印温度或称重机构后，重新验证去皮和安全载荷，再用独立的 `model_profile` 学习。读回的旧参考通过打印窗口校验后才参与诊断和恢复。详见[挤出力模型](JAM_DETECTION.zh-CN.md)。
+
+### 断料与主动耗材检查
+
+- `drop_ratio` 低力判定的相对上限比例，范围为 [0, 1]。默认 `0.35`。
+- `runout_max_level_g` 低力判定的绝对受力上限，单位 gf，允许为 0。默认 `80.0`。
+- `probe_retract_mm` 主动耗材检查的回抽距离，单位 mm，取正值。默认 `3.0`。
+- `probe_extra_prime_mm` 回抽后额外复进的距离，单位 mm，允许为 0。默认 `0.2`。
+- `probe_spike_g` 判断耗材存在所需的最小受力变化，单位 gf，取正值。默认 `50.0`。
+- `probe_feedrate` 主动检查时的 E 轴速度，单位 mm/s，取正值。插件乘以 60 后传给 G-code 的 F。默认 `30.0`。
+
+### 日志、事件与 Z 偏移账本
+
+- `debug_log` 将窗口、跳过原因和模型验证的详情写入 klippy.log。默认 `False`。
+- `quiet` 隐藏常规控制台提示。保护触发及保存失败仍会报告。默认 `False`。
+- `event_enabled` 启用 Klippy 原生事件与状态记录。默认 `True`。
+- `event_window_s` 保留事件前的受力轨迹时长，单位 s，范围为 [1, 60]。默认 `30.0`。
+- `event_max_points` 轨迹保峰降采样后的最大点数，范围为 [16, 2048]。默认 `512`。
+- `z_ownership_file` 插件施加的 Z 偏移账本。关闭补偿段后仍保留原有路径，供坐标核对。默认 `~/printer_data/config/filament_force_z_ownership.json`。
+
+## [filament_force_z_adjust]
+
+**加入此段即启用前几层的在线 Z 补偿。** 启用前确认切片提供可信层号，且正向 Z 补偿会增大喷嘴间隙。补偿生效后，插件重新用基础段的检测窗口和 `recover_windows` 验证效果。
+
+```ini
+[filament_force_z_adjust]
+# 从第 1 层起允许补偿的层数
+z_adjust_first_layers: 1
+# 允许触发补偿的 G-code Z 高度上限，单位 mm
+first_layer_z_max_height: 0.60
+# 单次固定补偿量，单位 mm
+first_layer_z_step: 0.05
+# 单次打印的累计补偿上限，单位 mm
+first_layer_z_max_total: 0.15
+# 单次打印最多补偿几次
+first_layer_z_max_adjustments: 3
+# 两次补偿之间的最短间隔，单位 s
+first_layer_z_cooldown_s: 10.0
+# 统计高力时选固定步长或按力差补偿
+z_adjust_statistical_strategy: fixed
+# 按力差补偿时填写实测斜率，单位 gf/mm
+# z_adjust_force_slope_g_per_mm: <实测斜率>
+```
+
+- `z_adjust_first_layers` 从第 1 层起允许补偿的层数，至少为 1。默认 `1`。
+- `first_layer_z_max_height` 允许触发补偿的 G-code Z 高度上限，单位 mm，要求有限且大于 0。默认未设置，此时按层数等其余条件判断。填写 0.60 时，Z 高于 0.60 mm 将阻止触发补偿。
+- `first_layer_z_step` 单次固定正向补偿量，单位 mm，范围为 `0 < 值 ≤ 0.05`。绝对力超限采用固定步长。统计高力选择 fixed 时也使用此值。默认 `0.05`。
+- `first_layer_z_max_total` 单次打印允许累计施加的补偿量，单位 mm，范围为 `0 < 值 ≤ 0.20`。默认 `0.15`。
+- `first_layer_z_max_adjustments` 一次打印允许补偿的次数，范围为 [1, 10]。默认 `3`。
+- `first_layer_z_cooldown_s` 两次补偿之间的最短间隔，单位 s，允许为 0。默认 `10.0`。
+- `z_adjust_statistical_strategy` 统计高力的补偿策略。force_error 按受力差计算，fixed 使用固定步长。选择 `force_error` 时必须填写实测斜率。上面的配置显式选择 `fixed`。默认 `force_error`。
+- `z_adjust_force_slope_g_per_mm` 力差与间隙的实测斜率，单位 gf/mm，要求有限且大于 0。默认未设置。
+
+## [filament_force_diagnostic]
+
+**加入此段即开放故障暂停后的二次浮空诊断。** 诊断要求插件已取得暂停所有权、浮空间隙已确认。它复用基础段的力阈值、超限时间和统计确认规则，使用本次诊断自己的计数。停车与浮空准备见[诊断操作指南](DIAGNOSTIC.zh-CN.md)。
+
+```ini
+[filament_force_diagnostic]
+# 二次诊断的整段挤出距离，单位 mm，须实机验证
+extrusion_distance: 24.0
+# 确认浮空间隙后自动发起诊断
+auto: True
+# 尝试匹配故障时的进给速度
+match_speed: False
+# 诊断进给速度或匹配速度的上限，单位 mm/s
+speed: 3.0
+# 本次诊断证据的时限，单位 s
+timeout: 60.0
+# 诊断通过需要的可信健康窗口数
+healthy_windows: 3
+
+# 独立授权在诊断通过后自动恢复
+auto_resume_enabled: True
+# 从第 1 层起需要人工恢复的层数
+manual_recovery_layers: 1
+# 连续自动恢复的尝试次数上限
+auto_resume_max_attempts: 2
+# 单次打印累计自动恢复的次数上限
+auto_resume_job_max_attempts: 10
+# 恢复后通过验证需要的健康窗口数
+auto_resume_verify_windows: 3
+# 重置连续恢复预算所需的健康打印时长，单位 s
+auto_resume_reset_s: 60.0
+# 恢复后收集验证证据的时限，单位 s
+recovery_verify_timeout: 60.0
+# 恢复前静止采样允许的最大样本间隔，单位 s
+diagnostic_max_sample_gap_s: 0.05
+# 恢复前静止采样超限时允许升级为停机
+diagnostic_shutdown_on_limit: False
+```
+
+### 浮空诊断
+
+- `extrusion_distance` 必填。单条原生 G1 的进给距离，单位 mm，范围为 `0 < 值 ≤ 100`。按机台和出料路径验证整段运动。普通 PAUSE 无法可靠取消已排队的 G1。诊断前会检查距离至少达到 `detection_length × max(confirm_windows, healthy_windows)`。默认需要三个 7 mm 窗口，至少 21 mm 有效进给。全功能示例的 24 mm 是填写示例，须考虑实际可用窗口和余量。
+- `auto` 明确确认浮空间隙后自动发起诊断。设为 `False` 时由操作者发起。默认 `False`。
+- `match_speed` 尝试使用故障发生时的进给速度，以 speed 为上限。默认 `False`。
+- `speed` 诊断的 E 轴进给速度，单位 mm/s，范围为 [0.5, 6]。默认 `3.0`。
+- `timeout` 诊断证据时限，单位 s，范围为 `0 < 值 ≤ 180`。超时使证据失效。默认 `60.0`。
+- `healthy_windows` 诊断通过所需的可信健康窗口数，至少为 1。默认 `3`。
+
+### 诊断后的自动恢复
+
+以下参数位于 `[filament_force_diagnostic]` 段末尾。上面的全功能写法显式打开了自动诊断和自动恢复。自动诊断由 `auto` 控制，诊断通过后是否自动续打由 `auto_resume_enabled` 独立控制。启用自动恢复前，需要实测 `resume_gcode` 或自定义恢复宏。
+
+- `auto_resume_enabled` 允许通过浮空诊断并满足运行时条件后自动恢复。默认 `False`。
+- `manual_recovery_layers` 从第 1 层起要求人工恢复的层数，至少为 1。自动恢复和 Z 补偿都启用时，该值至少应覆盖 z_adjust_first_layers。默认 `1`。
+- `auto_resume_max_attempts` 连续自动恢复尝试预算，范围为 [1, 5]。默认 `2`。
+- `auto_resume_job_max_attempts` 同一打印任务累计的自动恢复预算，范围为 [1, 100]。默认 `10`。
+- `auto_resume_verify_windows` 恢复验证所需的健康窗口数，至少为 1。默认 `3`。
+- `auto_resume_reset_s` 持续健康打印多久后重置连续恢复预算，单位 s，取正值。默认 `60.0`。
+- `recovery_verify_timeout` 恢复后收集验证证据的时限，单位 s，取正值。默认 `60.0`。
+- `diagnostic_max_sample_gap_s` 恢复前静止采样允许的相邻样本最大间隔，单位 s，取正值。默认 `0.05`。
+- `diagnostic_shutdown_on_limit` 恢复前静止采样超限时允许升级为停机。默认继续按暂停保护处理。默认 `False`。
+
+暂停所有权、早期层门控和失败处置见[暂停与恢复](DIAGNOSTIC.zh-CN.md)。
+
+## [filament_force_gcode]
+
+此段放内联动作。每个模板都是可选的，默认留空。下面是四种动作的完整写法，可以按需采用。
+
+```ini
+[filament_force_gcode]
+# 判定断料后执行的动作
+runout_gcode:
+    {action_respond_info("Filament force: runout on T" ~ params.TOOL)}
+# 首次堵头确认暂停后执行的动作
+jam_gcode:
+    {action_respond_info("Filament force: " ~ params.MSG)}
+# 故障恢复前执行的准备动作
+recover_gcode:
+    {action_respond_info("Filament force: checking recovery for T" ~ params.TOOL)}
+# 插件默认调用的恢复动作
+resume_gcode:
+    {% if params.VELOCITY %}
+        RESUME VELOCITY={params.VELOCITY}
+    {% else %}
+        RESUME
+    {% endif %}
+```
+
+| 模板 | 执行时机 | 可读取的参数 |
+|---|---|---|
+| `runout_gcode` | 判定断料后的动作 | `TOOL`、`REASON`、`MSG`、`TARGET` |
+| `jam_gcode` | 堵头暂停已确认，浮空准备宏即将执行 | `TOOL`、`REASON`、`MSG`、`TARGET` |
+| `recover_gcode` | 插件管理的故障恢复前，执行准备动作 | `TOOL`、`REASON`、`MSG`、`TARGET` |
+| `resume_gcode` | 默认故障恢复动作，省略时调用 Klipper 的 `RESUME` | `VELOCITY`，未传入时为空字符串 |
+
+配置了 `FILAMENT_FORCE_RESUME_ACTION` 时，它优先于 `resume_gcode`。恢复动作必须走已实测的暂停状态恢复路径。
+
+## G-code 宏
+
+### 暂停和恢复动作
+
+这两个宏用来适配已有的机台暂停和恢复动作。保持各自独立的 `[gcode_macro ...]` 段。省略时插件提供默认实现。
+
+```ini
+# 通过 Klipper 底层动作确认故障暂停
+[gcode_macro FILAMENT_FORCE_PAUSE_ACTION]
+gcode:
+    PAUSE
+
+# 调用已验证的底层恢复动作并转发可选速度
+[gcode_macro FILAMENT_FORCE_RESUME_ACTION]
+gcode:
+    {% if 'VELOCITY' in params %}
+        RESUME VELOCITY={params.VELOCITY}
+    {% else %}
+        RESUME
+    {% endif %}
+```
+
+- `FILAMENT_FORCE_PAUSE_ACTION` 由插件发起故障暂停时调用，接收 `REASON`。这个动作应使 Klipper 确认暂停。
+- `FILAMENT_FORCE_RESUME_ACTION` 由插件恢复故障暂停时调用，接收 `MODE`、`REASON` 和可选的 `VELOCITY`。这个动作应恢复原有的暂停状态和位置。
+- 这两段调用底层 `PAUSE` 或 `RESUME`。宏链中应避免回调 `FILAMENT_FORCE_PAUSE` 或 `FILAMENT_FORCE_RESUME`，以免形成递归。普通暂停也继续由 Klipper 的 `PAUSE` 和 `RESUME` 管理。
+
+### 浮空诊断动作
+
+这两个独立宏分别对应暂停后的准备动作和二次确认后的处置。示例只发送提示。停车位置、废料路径和清堵动作由机台配置确定。
+
+```ini
+# 堵头暂停后准备浮空诊断，此例只提示
+[gcode_macro FILAMENT_FORCE_JAM_ACTION]
+gcode:
+    {action_respond_info("Filament force: confirm nozzle clearance before diagnosis")}
+
+# 浮空诊断确认高阻力后提示并保持暂停
+[gcode_macro FILAMENT_FORCE_CONFIRMED_JAM_ACTION]
+gcode:
+    {action_respond_info("Filament force: high resistance confirmed in free air")}
+```
+
+- `FILAMENT_FORCE_JAM_ACTION` 在故障暂停确认后调用，接收 `TOOL`、`FORCE_G`、`TARGET`、`FIRST_LAYER`、`SOURCE` 和 `E_SPEED`。配置自动诊断时，在经过验证的停车动作和 `M400` 完成，并确认浮空间隙后，由这个宏发出 `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`。
+- `FILAMENT_FORCE_CONFIRMED_JAM_ACTION` 在二次诊断再次确认高阻力后调用。除上述字段外，还接收 `DIAG_MEAN_G`、`DIAG_PEAK_G` 和 `RESULT`。此时保持暂停，供检查或执行独立验证过的处置动作。
+
+### 换刀与停靠辅助宏
+
+这两个宏来自全功能示例，用于把机台自己的换刀或停靠动作包在抑制区间内。
+
+```ini
+# 换刀或停靠前暂时抑制检测
+[gcode_macro FILAMENT_FORCE_SUPPRESS_BEGIN]
+gcode:
+    FILAMENT_FORCE_SUPPRESS ENABLE=1
+
+# 换刀或停靠结束后恢复检测，并处理旧去皮
+[gcode_macro FILAMENT_FORCE_SUPPRESS_END]
+gcode:
+    {% if 'TOOL' in params %}
+        FILAMENT_FORCE_SET_TOOL TOOL={params.TOOL|int}
+        FILAMENT_FORCE_SUPPRESS ENABLE=0
+    {% else %}
+        FILAMENT_FORCE_SUPPRESS ENABLE=0 REVALIDATE=1
+    {% endif %}
+```
+
+停靠或拾取前调用 `FILAMENT_FORCE_SUPPRESS_BEGIN`。成功拾取后调用 `FILAMENT_FORCE_SUPPRESS_END TOOL=<工具号>`，空停靠结束时调用不带 `TOOL` 的 `FILAMENT_FORCE_SUPPRESS_END`。切换工具或要求复验时，随后要按热态去皮流程为当前工具重新取得有效参考。
+
+## 命令参考
+
+以下是插件直接注册的公开命令。语法中方括号表示可选参数，尖括号表示需要填写的值。示例按用途选用。
+
+### 查看、调参和模型
+
+| 命令 | 用途与参数 |
 |---|---|
-| `runout_gcode` | 断料动作模板。 |
-| `jam_gcode` | 首次堵头动作模板。 |
-| `recover_gcode` | 故障恢复前的准备动作。 |
-| `resume_gcode` | 默认故障恢复动作。自定义 `FILAMENT_FORCE_RESUME_ACTION` 优先。 |
+| `FILAMENT_FORCE_QUERY [TOOL=<n>]` | 查看布防状态、受力区间、模型保存和故障恢复状态。省略 `TOOL` 时查询当前工具。 |
+| `FILAMENT_FORCE_SET [参数=值 ...]` | 临时调整监控、日志、检测或模型参数。重启后按 CFG 加载。恢复流程正在运行时拒绝调整。 |
+| `FILAMENT_FORCE_RESET [TOOL=<n>]` | 清空指定工具的历史并请求持久化。省略 `TOOL` 时清空当前工具。重新学习前需取得有效去皮。待处理故障或诊断、恢复正在运行时拒绝。 |
+| `FILAMENT_FORCE_SET_TOOL TOOL=<n>` | 绑定当前工具的独立历史，清理当前窗口并解除去皮锁定。用于实际换刀完成后。 |
+
+```gcode
+FILAMENT_FORCE_QUERY
+FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
+```
+
+`FILAMENT_FORCE_SET` 支持下列参数。单位和范围与基础段里的对应配置相同。布尔参数用 `0` 或 `1`。
+
+| 用途 | 可传参数 |
+|---|---|
+| 监控与日志 | `ENABLE`、`DEBUG_LOG`、`QUIET` |
+| 堵头、断料及窗口 | `OH_SHIT_FORCE`、`SIGMA_JAM`、`HIGH_SIGMA`、`MIN_DELTA_G`、`CONFIRM_WINDOWS`、`RECOVER_WINDOWS`、`DROP_RATIO`、`RUNOUT_MAX_LEVEL_G`、`DETECTION_LENGTH`、`MIN_E_SPEED`、`IDLE_RESET_S`、`MIN_LEARN_S` |
+| 模型 | `SPEED_BINS`、`HISTORY_N`、`MIN_LEARN_WINDOWS` |
+| 主动耗材检查 | `PROBE_SPIKE_G`、`PROBE_RETRACT_MM`、`PROBE_EXTRA_PRIME_MM`、`PROBE_FEEDRATE` |
+
+`ENABLE` 对应基础段的 `continuous_detection` 初始开关。修改采样或历史设置可能重建学习历史。调试日志中可查找 `filament_force ev=window`、`skip`、`model_validate` 和 `trip`。参考失效时先排查实际故障，再决定是否重新学习。
+
+### 热态去皮与换刀抑制
+
+| 命令 | 用途与参数 |
+|---|---|
+| `FILAMENT_FORCE_TARE CONFIRM=1 [CHECK=<0/1>]` | 在热态、浮空、卸载且运动排空时采样。`CHECK=1` 只测量参考力。默认 `CHECK=0`，要求已配置实测的 `tare_reference_g`，验证通过后锁定本次打印的去皮值。 |
+| `FILAMENT_FORCE_SUPPRESS ENABLE=<0/1> [REVALIDATE=<0/1>]` | `ENABLE=1` 抑制检测，`ENABLE=0` 恢复检测。结束抑制时使用 `REVALIDATE=1` 解除旧去皮锁定，默认值为 `0`。 |
+
+### 故障暂停、浮空诊断和恢复
+
+| 命令 | 用途与参数 |
+|---|---|
+| `FILAMENT_FORCE_PAUSE` | 在打印中请求由插件管理的故障暂停，原因记录为 `manual`。 |
+| `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` | 仅在已暂停的诊断准备阶段接收。通常由 `FILAMENT_FORCE_JAM_ACTION` 在完成已验证的停车、运动排空和间隙确认后调用。 |
+| `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1 [RECOVER=<0/1>]` | 对已暂停的堵头执行一次配置的浮空挤出。默认 `RECOVER=0` 只诊断。`RECOVER=1` 请求在诊断通过且自动恢复已配置、各项检查通过时恢复。内部调度另用 `GENERATION` 匹配故障代次，手动调用时省略。 |
+| `FILAMENT_FORCE_RESUME [VELOCITY=<mm/s>]` | 排除故障后恢复插件管理的暂停。可选速度传给恢复动作，普通暂停用原生 `RESUME`。 |
+| `FILAMENT_FORCE_Z_ACK CONFIRM=1` | 打印机空闲且人工核对实际坐标后，确认待核对的 Z 账本。命令只清除已核对记录。 |
+
+手动诊断时，先确认故障暂停、喷嘴浮空且温度与工具仍匹配，再执行 `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1`。诊断结果及失败后的处置见[浮空诊断](DIAGNOSTIC.zh-CN.md)和[暂停与恢复](DIAGNOSTIC.zh-CN.md)。
+
+### 主动检查、测试和标定
+
+**这一组命令会驱动挤出机，断料测试还会加热。** 使用经过验证的实机条件并现场监督。
+
+| 命令 | 用途与参数 |
+|---|---|
+| `FILAMENT_FORCE_CHECK_SPIKE [SPIKE_G=<gf>] [RETRACT=<mm>] [EXTRA_PRIME=<mm>] [FEEDRATE=<mm/s>]` | 回抽并复进，利用受力变化检查耗材是否存在。省略的参数取基础段对应值。结果可在后续宏读取 `last_probe_spike` 和 `last_probe_delta_g`。 |
+| `FILAMENT_FORCE_TEST_RUNOUT RETRACT=<mm> TEMP=<°C> [SPEED=4.0] [RETRACT_SPEED=30.0]` | 监督断料测试。需要监控开启、传感器可用和有效热态去皮。等待目标温度后执行回抽和正向进给。两种速度均用 mm/s。空闲测试通过控制台报告。 |
+| `FILAMENT_FORCE_CAL_OH_SHIT [MAX_TEMP=50] [EXTRUDE=8] [SPEED=2] [MARGIN=0.5] [APPLY=1]` | 冷挤出硬力标定。温度用 °C，距离用 mm，速度用 mm/s，`MARGIN` 范围为 `0 < 值 ≤ 1`。`APPLY=0` 仍执行测量运动，只返回建议。接受并应用的阈值由 `SAVE_CONFIG` 保存。 |
+
+冷挤出标定适用于已确认安全载荷的机构，过程会临时允许冷挤出。阈值建议为测得峰值乘 `MARGIN`，峰值和建议值均高于现阈值时才接受。普通启用流程先验证称重标定、热态基准与已知安全力限；更详细的条件见[标定与误判处理](USER_GUIDE.zh-CN.md#高级标定与误判处理)。
+
+### 相关 Klipper 命令
+
+| 命令 | 在本插件中的用途 |
+|---|---|
+| `SET_PRINT_STATS_INFO CURRENT_LAYER=<n>` | 由切片器在换层时上报当前层号，保持第 1 层从 `1` 开始。层号参与在线 Z 补偿、模型学习和自动恢复。 |
+| `M400` | 等待当前排队运动完成。确认浮空间隙前需要等待对应停车动作完成。 |
+| `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | 管理普通打印的暂停与恢复，也是插件默认动作的底层入口。 |
+| `SAVE_CONFIG` | 保存已应用的配置变更。硬力标定产生的阈值可由它写入 `printer.cfg`。 |
+
+相关语法见 [Klipper G-Code 命令参考](https://www.klipper3d.org/G-Codes.html)。
 
 ## 旧配置迁移
 
-升级前备份生效的 CFG、模型和 Z 账本。每个参数只写在新版指定的段。旧分段及已迁移的单段参数会在启动时报出迁移提示。
-
-- 将旧信号、绝对力、统计高力、速度模型段并入 `[filament_force]`。把 `force_limit` 和 `dwell_s` 改为 `oh_shit_force` 和 `jam_dwell_s`，把 `persistence`、`file`、`profile`、`save_interval` 改为各自带 `model_` 前缀的名。若阈值由 `SAVE_CONFIG` 写入 `printer.cfg`，include 中保持省略。
-- 原 `first_layer_z_enabled` 为真时将 Z 参数移入 `[filament_force_z_adjust]`，删除旧开关。原值为假或缺省时省略该段。已有 `z_ownership_file` 路径继续保留在基础段。
-- 原 `diagnostic_enabled` 或 `enabled` 为真时保留 `[filament_force_diagnostic]`，删除旧开关。旧主段的 `diagnostic_auto`、`diagnostic_match_speed`、`diagnostic_speed`、`diagnostic_max_extrusion`、`diagnostic_timeout`、`diagnostic_healthy_windows` 对应 `auto`、`match_speed`、`speed`、`extrusion_distance`、`timeout`、`healthy_windows`。原先关闭时省略整段。把 `auto_resume_*` 和 `recovery_verify_timeout` 从旧恢复段移到这里，`manual_recovery_layers` 按此前用于早期层恢复限制的 `z_adjust_first_layers` 设置。
-- 将四个 `*_gcode` 模板移入 `[filament_force_gcode]`，各独立动作宏照常保留。
-- 移除退役参数 `tare_mode`、`baseline_timeout_s`、`first_layer_z_max_force`、`first_layer_verify_windows`、`first_layer_min_improvement`、`diagnostic_force_limit`、`diagnostic_force_min`、`diagnostic_force_max`、`diagnostic_pulse_mm`、`diagnostic_pulses`、`diagnostic_baseline_span`、`diagnostic_max_pending_mm`。在线补偿沿用基础检测验证，浮空诊断沿用同一个检测器，移除旧 `filament_force_diagnostic_strategy` 段。
-
-## 调试及硬件变更
-
-```ini
-# 合入已有 [filament_force]，不要重复添加段名
-model_persistence: True
-model_profile: PEEK_probe_v2
-debug_log: True
-quiet: False
-```
-
-`model_profile` 示例仅适用于新硬件配置，非默认标识生成独立哈希文件；实际路径由 `FILAMENT_FORCE_QUERY` 给出。探头结构或增益改变时先验证标定、热态基线、数据间隔及安全载荷，重新学习。旧模型可能因新增采样指纹被判 incompatible。不要用放宽保护阈值来掩盖噪声或采样丢失。冷挤出标定是可选的高负载试验，不是首次使用要求。
-
-```gcode
-FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
-FILAMENT_FORCE_QUERY
-```
-
-SET 为运行时调整，重启后按 CFG 加载。详细日志使用 `filament_force ev=window`（raw_g、mean_g、stdev_g、z、kind、learned、streak、skip 等），同时有 skip、model_validate、trip 等记录。成熟时控制台提示并触发保存；quiet 关闭常规提示但不关闭故障日志。检查 model_state、pending_validation、model_save、model_save_error、window_quality、invalid_windows、Z 所有权。待处理故障不得 RESET。Z 记录异常应人工核对坐标，不能靠删除文件或 ACK 强制继续。
-
-故障暂停与恢复宏详见 [暂停恢复](RECOVERY.zh-CN.md)，事件组件见 [事件](EVENTS.zh-CN.md)，算法见 [原理](JAM_DETECTION.zh-CN.md)。自动恢复允许经过实测的 resume_gcode 或自定义 RESUME_ACTION；强生命周期命令不得递归调用自身动作宏。
-
-
-运行时 SET 列：✓ 表示可通过 FILAMENT_FORCE_SET 调整；— 表示需 CFG/重启。运行时修改指纹参数可能导致保存模型与未修改 CFG 不兼容。采样或历史参数变化可能重建历史；不要重置未解决故障。
+旧段的位置、参数改名和退役项见[安装与升级中的迁移对照](INSTALL.zh-CN.md#旧配置迁移)。

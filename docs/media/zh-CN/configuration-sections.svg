@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 431" role="img" aria-labelledby="title desc">
+<title id="title">配置段及启用关系</title>
+<desc id="desc">基础段、独立可选段和独立自动恢复授权。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="431" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">配置段及启用关系</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M380 146V170H200V194" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M380 170H560V194" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M560 288V305" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="145" y="75" width="470" height="71" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="159" y="101" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">[filament_force]</text>
+<text x="159" y="123" font-size="17" fill="#475569" text-anchor="start">基础监控与首次堵头。</text>
+<rect x="28" y="194" width="344" height="94" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="42" y="220" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">[filament_force_z_adjust]</text>
+<text x="42" y="242" font-size="17" fill="#475569" text-anchor="start">存在此段即启用前 N 层在线补偿。</text>
+<rect x="388" y="194" width="344" height="94" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="402" y="220" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">[filament_force_diagnostic]</text>
+<text x="402" y="242" font-size="17" fill="#475569" text-anchor="start">存在此段即开放故障暂停后的二次诊断。</text>
+<rect x="388" y="305" width="344" height="92" rx="7" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="402" y="331" font-size="20" fill="#15803d" text-anchor="start" font-weight="700">auto_resume_enabled</text>
+<text x="402" y="353" font-size="17" fill="#475569" text-anchor="start">诊断后自动恢复单独授权。</text>
+<text x="46" y="345" font-size="16" fill="#475569" text-anchor="start">[filament_force_gcode]</text>
+<text x="46" y="371" font-size="16" fill="#475569" text-anchor="start">内联动作放入独立段。</text>
+</g>
+</svg>

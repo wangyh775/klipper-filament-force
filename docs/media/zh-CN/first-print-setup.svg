@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 530" role="img" aria-labelledby="title desc">
+<title id="title">首次启用路线</title>
+<desc id="desc">基础配置、热态去皮、健康打印和可选功能的顺序。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="530" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">首次启用路线</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="100" y="75" width="633" height="83" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="114" y="101" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">加载基础监控并查询状态</text>
+<text x="114" y="123" font-size="17" fill="#475569" text-anchor="start">指定本机称重和挤出机对象，确认传感器已就绪。</text>
+<text x="61" y="114" font-size="24" fill="#185c92" text-anchor="middle" font-weight="700">1</text>
+<path d="M69 128V188" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="178" width="633" height="83" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="114" y="204" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">测量参考力并接入任务去皮</text>
+<text x="114" y="226" font-size="17" fill="#475569" text-anchor="start">最后一次探测后确认浮空，在首次正向 E 前去皮。</text>
+<text x="61" y="217" font-size="24" fill="#185c92" text-anchor="middle" font-weight="700">2</text>
+<path d="M69 231V291" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="281" width="633" height="83" rx="7" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="114" y="307" font-size="20" fill="#15803d" text-anchor="start" font-weight="700">监督健康打印并检查模型</text>
+<text x="114" y="329" font-size="17" fill="#475569" text-anchor="start">覆盖常用进给速度，用新窗口学习或验证模型。</text>
+<text x="61" y="320" font-size="24" fill="#15803d" text-anchor="middle" font-weight="700">3</text>
+<path d="M69 334V394" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="384" width="633" height="83" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="114" y="410" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">按需启用可选功能</text>
+<text x="114" y="432" font-size="17" fill="#475569" text-anchor="start">分别确认 Z 方向、浮空距离及诊断和恢复动作。</text>
+<text x="61" y="423" font-size="24" fill="#995b08" text-anchor="middle" font-weight="700">4</text>
+<text x="29" y="505" font-size="16" fill="#475569" text-anchor="start">按参考手册查 CFG、G-code 宏和命令。</text>
+</g>
+</svg>

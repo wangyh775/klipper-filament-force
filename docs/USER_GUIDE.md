@@ -1,94 +1,64 @@
 # User guide
 
-English | [简体中文](USER_GUIDE.zh-CN.md) · [Home](../README.md)
+[简体中文](USER_GUIDE.zh-CN.md) | English · [Home](../README.md) · [Reference manual](CONFIGURATION.md)
 
-> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+Follow [install and upgrade](INSTALL.md) first. Start with base monitoring and add online correction or diagnosis after qualifying the relevant machine behavior.
 
-## Commissioning
+![Start with base monitoring and add qualified optional stages](media/en/first-print-setup.svg)
 
-1. Verify load-cell calibration, hardware force capacity and independent interlocks. Configure the [hot tare](CONFIGURATION.md#hot-tare) in `PRINT_START` before a supervised print. Learn the relevant speed bins during healthy printing.
-2. Check FILAMENT_FORCE_QUERY: enabled can be true while idle/unarmed. Inspect model_state, pending validation, bin window counts and save errors.
-3. On JAM, inspect the print and pause state; park safely, then run diagnostic command only after clearance and a calibrated cap. Repair a persistent restriction before manual resume. Do not clear a model just to silence a fault.
-4. Qualify diagnostic motion, same-temperature bounds, resume path and Z sign separately before enabling automatic actions.
+## 1. Enable base monitoring
 
-## Commands
+Load only `[filament_force]` and select your actual `sensor` and `extruder`. Confirm load-cell calibration, sample delivery and acceptable machine force. After loading the CFG, query status:
 
-| G-code | Purpose |
+```gcode
+FILAMENT_FORCE_QUERY
+```
+
+Check that the sensor is ready. An idle printer may be unarmed. Recheck during a supervised print after tare is locked. Start from the [complete base section](CONFIGURATION.md#filament_force).
+
+## 2. Measure hot tare and wire PRINT_START
+
+At printing temperature, with the nozzle clear, extrusion load released and motion settled, run:
+
+```gcode
+FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1
+```
+
+Write the signed force to `tare_reference_g`. For each print, run `FILAMENT_FORCE_TARE CONFIRM=1` after the final contact probe and the move to verified clearance, before the first positive E move. Preserve the machine's own heating, homing and safe probe sequence. Requalify the tare after changes that invalidate it, such as changing tools.
+
+## 3. Learn from healthy printing
+
+Supervise a normal print at representative E speeds. Check the current bin's window count, model state, `pending_validation` and save errors with `FILAMENT_FORCE_QUERY`. Restored references require live validation. Use a separate profile and requalify the reference when material, nozzle, temperature, PA or load-cell hardware changes. See [model options](CONFIGURATION.md#model-learning-and-storage).
+
+## 4. Add optional stages as needed
+
+| Feature | Setup |
 |---|---|
-| `FILAMENT_FORCE_QUERY` | Model and recovery status |
-| `FILAMENT_FORCE_SET [ENABLE=0/1]` | Runtime options; see configuration |
-| `FILAMENT_FORCE_RESET [TOOL=n]` | Clear history; checkpoint |
-| `FILAMENT_FORCE_CAL_OH_SHIT [MAX_TEMP=50] [EXTRUDE=8] [SPEED=2] [MARGIN=0.5] [APPLY=1]` | Cold push calibration: supervised only |
-| `FILAMENT_FORCE_TEST_RUNOUT RETRACT=<mm> TEMP=<C>` | Supervised runout test |
-| `FILAMENT_FORCE_CHECK_SPIKE` | Presence check; not continuous jam detection |
-| `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1 [RECOVER=1]` | Free-air test; default no auto resume |
-| `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` | Safe-park acknowledgment within preparation |
-| `FILAMENT_FORCE_PAUSE` | Request module-owned fault pause |
-| `FILAMENT_FORCE_Z_ACK CONFIRM=1` | Acknowledge physically reconciled Z ledger at idle; no motion |
-| `FILAMENT_FORCE_RESUME [VELOCITY=v]` | Fault recovery |
-| `FILAMENT_FORCE_SET_TOOL TOOL=n` | Active tool |
-| `FILAMENT_FORCE_SUPPRESS ENABLE=0/1` | Suppress during tool change |
-| `FILAMENT_FORCE_SUPPRESS_BEGIN / END [TOOL=n]` | Example toolchange macros |
+| Early-layer Z correction | Verify one-based slicer layers and that positive correction increases clearance. Add the [Z section](CONFIGURATION.md#filament_force_z_adjust) with qualified step and cumulative limits. |
+| Manual free-air diagnosis | Qualify parking, clearance, waste path and the entire queued extrusion. Add the [diagnostic section](CONFIGURATION.md#filament_force_diagnostic) with `auto: False`. |
+| Automatic free-air diagnosis | Use a verified preparation macro to drain motion and acknowledge clearance, then set `auto: True`. |
+| Automatic resume | Verify the machine's pause and resume actions first. Opt in with `auto_resume_enabled: True` and keep early-layer manual recovery. |
 
-Cold calibration intentionally pushes against a cold nozzle and bypasses thermal extrusion gating; it can damage filament, load cell or drive. Use only with known safe loads and supervision, never during printing. Do not treat APPLY=0 as motion-free. SAVE_CONFIG persists an accepted threshold. Active presence check uses retract/deretract peak; evaluate result in a later Jinja macro, not the same pre-rendered template.
+### Toolchanges and active filament checks
+
+Bracket toolchanges with `FILAMENT_FORCE_SUPPRESS_BEGIN` and `FILAMENT_FORCE_SUPPRESS_END TOOL=<tool>` after a successful pickup. Omit `TOOL` after an empty park. Requalify tare after switching tools or clearing the old reference. Macro bodies are in the [reference manual](CONFIGURATION.md#g-code-macros). The active presence check moves E under supervised conditions, and a subsequent macro can read its result after the original template has expanded.
+
+## 5. Handle a fault pause
+
+Check source, protection, model trust and ownership in the console. Inspect the filament path, nozzle and sensing. For a configured second diagnosis, follow [parking and clearance](DIAGNOSTIC.md) before attempting it. After resolving the cause, use native `RESUME` for a normal pause and `FILAMENT_FORCE_RESUME` for a plugin-owned fault pause. Reconcile actual offsets at idle if the Z ledger is unresolved.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Startup or configuration query fails | Active include and section names, migration instructions, then Klippy and Moonraker logs. |
+| Monitoring stays unarmed | Actual print state, sensor readiness, qualified tare, enable and suppression. |
+| Repeated false triggers | Preserve source and windows. Check feed, temperature, PA, flow and speed bins before editing thresholds. |
+| Diagnosis is refused | Fault-pause ownership, same tool and temperature, clearance, distance, and whether this incident already used its attempt. |
+| Compatible diagnosis without resume | Explicit opt-in, layer, trusted speed reference, validated action, budgets and the Z ledger. |
+| No Z correction | Homing, observed and queued layer, ceiling, cooldown and remaining budget. |
+| Remote event is absent | Check local `filament_force.events`, subscription, retained history and consumer deduplication. See the [event protocol](EVENTS.md). |
 
 ## Advanced calibration and false alarms
 
-Cold calibration is optional, not a commissioning requirement. It disables normal cold-extrusion gating and bypasses regular absolute-force detection during the calibration routine. APPLY=0 still moves the extruder. The calculated threshold is peak × MARGIN and is accepted only if both peak and suggestion exceed the current threshold; it cannot lower the threshold. Do not run it on an unqualified drive, load cell or high-temperature hotend. Prefer an independently established safe force limit; validate on a supervised healthy print. If a fault looks false, preserve logs and model, inspect PA/flow/temperature/feed path and diagnose. Use RESET only for a confirmed invalid reference after resolving mechanical causes, and relearn supervised. Do not automatically RESET then RESUME.
-
-## Deployment profiles
-
-| Profile | Z section | Diagnostic section | `auto` | `auto_resume_enabled` |
-|---|---|---|---|---|
-| Base detection | absent | absent | — | — |
-| Supervised free-air diagnosis | absent | present | False | False |
-| Automatic free-air diagnosis | absent | present | True | False |
-| Online correction in the first N layers | present | optional | as qualified | as qualified |
-| Verified diagnosis with automatic resume | optional | present | True | True |
-
-The [full-feature example](../filament_force.cfg) enables both optional stages and automatic resume. For initial commissioning, start with the base section, then add only the sections you have qualified. A diagnosis still requires an owned pause and explicit clearance. Automatic resume also requires a validated recovery action and the runtime verification gates. See the [configuration reference](CONFIGURATION.md).
-
-## Existing toolchanger and manual resume integration
-
-## Toolchanger
-
-Call two hooks from your park and pickup macros. The extra does not patch
-them.
-
-- `FILAMENT_FORCE_SUPPRESS_BEGIN` before park or pickup motion (stops scoring)
-- `FILAMENT_FORCE_SUPPRESS_END TOOL={t}` after a successful pickup (records the tool, scoring on)
-- `FILAMENT_FORCE_SUPPRESS_END` with no `TOOL` after a park that leaves the head empty
-
-A single-tool printer can ignore this.
-
-### INDX
-
-In `CHANGE_TOOL`, inside `{% if act != t %}`, before `PARK_TOOL` /
-`_PICKUP_TOOL`:
-
-```gcode
-FILAMENT_FORCE_SUPPRESS_BEGIN
-```
-
-Last line of `_RECORD_TOOLCHANGE`:
-
-```gcode
-FILAMENT_FORCE_SUPPRESS_END TOOL={t}
-```
-
-Standalone `PARK_TOOL` (calibration, `TC_CYCLE_ALL`) also needs a begin and
-an end. Put `FILAMENT_FORCE_SUPPRESS_BEGIN` at the start of `PARK_TOOL` (nested begin from
-`CHANGE_TOOL` is fine). Do not put `FILAMENT_FORCE_SUPPRESS_END` inside `PARK_TOOL` -
-`CHANGE_TOOL` would then score the pickup latch. After those standalone
-parks:
-
-```gcode
-PARK_TOOL
-FILAMENT_FORCE_SUPPRESS_END
-```
-
-## Resume
-
-Use native RESUME for ordinary pauses. Resolve the cause of an acknowledged module-owned fault before calling FILAMENT_FORCE_RESUME. The underlying resume hook must not call the lifecycle command recursively. See [pause/resume](RECOVERY.md).
-
-Presence-test overrides: SPIKE_G, RETRACT, EXTRA_PRIME, FEEDRATE (mm/s); default retract 3 mm and prime 3.2 mm. Inspect last_probe_spike and last_probe_delta_g in a later macro. Do not perform during normal printing. RESET is refused while a fault is pending; otherwise clears selected/all history and queues a checkpoint. See [model](FORCE_MODEL.md) and [recovery](RECOVERY.md).
+Enable structured logs with `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0` and preserve the relevant Klippy log. Resolve the cause before choosing whether to rebuild model history. Cold-extrusion calibration is optional and applies load to the machine. Supervise it only after qualifying the hardware, and see [command limits](CONFIGURATION.md#active-checks-tests-and-calibration).

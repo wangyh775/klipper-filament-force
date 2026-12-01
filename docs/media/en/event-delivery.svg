@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 480" role="img" aria-labelledby="title desc">
+<title id="title">Event buffering and replay</title>
+<desc id="desc">Klippy retains events, Moonraker may replay, and consumers deduplicate.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="480" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">Event buffering and replay</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="36" y="74" width="164" height="50" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="118" y="106" font-size="20" fill="#185c92" text-anchor="middle" font-weight="700">Klippy</text>
+<path d="M118 124V387" fill="none" stroke="#c4d2df" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<rect x="298" y="74" width="164" height="50" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="380" y="106" font-size="20" fill="#185c92" text-anchor="middle" font-weight="700">Moonraker</text>
+<path d="M380 124V387" fill="none" stroke="#c4d2df" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<rect x="560" y="74" width="164" height="50" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="642" y="106" font-size="20" fill="#185c92" text-anchor="middle" font-weight="700">Consumer</text>
+<path d="M642 124V387" fill="none" stroke="#c4d2df" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<path d="M380 163H118" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="249" y="151" font-size="16" fill="#182435" text-anchor="middle">Subscribe to object status</text>
+<path d="M118 211H380" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="249" y="199" font-size="16" fill="#182435" text-anchor="middle">Retained events and updates</text>
+<path d="M380 259H642" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="511" y="247" font-size="16" fill="#182435" text-anchor="middle">Broadcast JSON-RPC notices</text>
+<path d="M642 310H380" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="511" y="298" font-size="16" fill="#182435" text-anchor="middle">Query history after reconnect</text>
+<path d="M380 359H642" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="511" y="347" font-size="16" fill="#182435" text-anchor="middle">Moonraker restart may replay</text>
+<text x="29" y="419" font-size="16" fill="#475569" text-anchor="start">Deduplicate by event_id. Evicted events cannot be recovered.</text>
+<text x="29" y="451" font-size="16" fill="#475569" text-anchor="start">Delivery is observational. Local protection does not wait for consumers.</text>
+</g>
+</svg>

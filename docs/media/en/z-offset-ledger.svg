@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 530" role="img" aria-labelledby="title desc">
+<title id="title">Z offset confirmation and ledger</title>
+<desc id="desc">Persist correction intent, confirm motion, then commit or retain ambiguity.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="530" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">Z offset confirmation and ledger</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="100" y="75" width="633" height="83" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="114" y="101" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">Persist correction intent</text>
+<text x="114" y="123" font-size="17" fill="#475569" text-anchor="start">Record the original and expected origins and the intended lift.</text>
+<text x="61" y="114" font-size="24" fill="#185c92" text-anchor="middle" font-weight="700">1</text>
+<path d="M69 128V188" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="178" width="633" height="83" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="114" y="204" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">Queue and verify motion</text>
+<text x="114" y="226" font-size="17" fill="#475569" text-anchor="start">Queue SET_GCODE_OFFSET, check the origin and planned completion</text>
+<text x="114" y="246" font-size="17" fill="#475569" text-anchor="start">time.</text>
+<text x="61" y="217" font-size="24" fill="#185c92" text-anchor="middle" font-weight="700">2</text>
+<path d="M69 231V291" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="281" width="633" height="83" rx="7" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="114" y="307" font-size="20" fill="#15803d" text-anchor="start" font-weight="700">Commit and recheck</text>
+<text x="114" y="329" font-size="17" fill="#475569" text-anchor="start">Commit after confirmation, clear old evidence and collect fresh</text>
+<text x="114" y="349" font-size="17" fill="#475569" text-anchor="start">windows.</text>
+<text x="61" y="320" font-size="24" fill="#15803d" text-anchor="middle" font-weight="700">3</text>
+<path d="M69 334V394" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="384" width="633" height="83" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="114" y="410" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">Clean up or reconcile</text>
+<text x="114" y="432" font-size="17" fill="#475569" text-anchor="start">Subtract the owned offset if the origin agrees. Reconcile an</text>
+<text x="114" y="452" font-size="17" fill="#475569" text-anchor="start">ambiguous ledger at idle.</text>
+<text x="61" y="423" font-size="24" fill="#995b08" text-anchor="middle" font-weight="700">4</text>
+<text x="29" y="505" font-size="16" fill="#475569" text-anchor="start">Fresh detector evidence verifies the effect of correction.</text>
+</g>
+</svg>

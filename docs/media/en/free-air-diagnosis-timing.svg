@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 477" role="img" aria-labelledby="title desc">
+<title id="title">One continuous free-air extrusion</title>
+<desc id="desc">Sample one G1 across evidence windows and evaluate the final partial segment.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="477" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">One continuous free-air extrusion</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="28" y="75" width="704" height="76" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="42" y="101" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">Confirm pause, parking and clearance</text>
+<text x="42" y="123" font-size="17" fill="#475569" text-anchor="start">Check the original tool, temperature and valid job tare.</text>
+<path d="M78 182H718" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="710" y="169" font-size="16" fill="#182435" text-anchor="end">Time</text>
+<rect x="121" y="197" width="483" height="46" rx="4" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="362" y="226" font-size="19" fill="#185c92" text-anchor="middle" font-weight="700">One native G1 E · complete queued move</text>
+<rect x="121" y="261" width="120" height="43" rx="0" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="181" y="287" font-size="17" fill="#182435" text-anchor="middle">Window 1</text>
+<rect x="241" y="261" width="120" height="43" rx="0" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="301" y="287" font-size="17" fill="#182435" text-anchor="middle">Window 2</text>
+<rect x="361" y="261" width="120" height="43" rx="0" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="421" y="287" font-size="17" fill="#182435" text-anchor="middle">Window 3</text>
+<rect x="481" y="261" width="123" height="43" rx="0" fill="#f4f7fa" stroke="#475569" stroke-width="1.6"/>
+<text x="541" y="287" font-size="17" fill="#182435" text-anchor="middle">Tail</text>
+<path d="M121 329H604M121 322V336M604 322V336" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="362" y="356" font-size="17" fill="#15803d" text-anchor="middle">Samples cover the entire move, including the tail</text>
+<rect x="28" y="378" width="704" height="76" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="42" y="404" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">Limit trip or evidence timeout retains the pause</text>
+<text x="42" y="426" font-size="17" fill="#475569" text-anchor="start">Drain the queued motion. Ordinary PAUSE cannot reliably cancel it.</text>
+</g>
+</svg>
