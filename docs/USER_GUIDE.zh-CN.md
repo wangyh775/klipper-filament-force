@@ -38,30 +38,15 @@
 
 ## 分阶段启用方案
 
-仅合入已有 [filament_force]，勿重复节。下表是分阶段方案，不是通用安全参数。
-
-| 方案 | diagnostic_enabled | diagnostic_auto | auto_resume_enabled | first_layer_z_enabled |
+| 方案 | Z 补偿段 | 诊断段 | `auto` | `auto_resume_enabled` |
 |---|---|---|---|---|
-| 基础监控 | False | False | False | False |
-| 人工诊断 | True | False | False | False |
-| 设定的前 N 层之后自动恢复 | True | True | True | False |
-| 完整反馈 | True | True | True | True |
+| 基础监控 | 省略 | 省略 | — | — |
+| 监督下手动浮空诊断 | 省略 | 添加 | False | False |
+| 自动浮空诊断 | 省略 | 添加 | True | False |
+| 前 N 层在线补偿 | 添加 | 按需添加 | 按实机验证 | 按实机验证 |
+| 诊断通过后自动恢复 | 按需添加 | 添加 | True | True |
 
-启用诊断的方案须验证 `diagnostic_max_extrusion` 的完整距离与配置速度。诊断使用打印力阈值。确认喷嘴浮空后才执行 `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1`。自动诊断的准备宏须先用 `M400` 排空运动，再执行 `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`。恢复宏单独实测。启用在线补偿时验证层号、Z 归零、轴限位、正向间隙及偏移清理。前 N 层故障进入暂停后须人工恢复。
-
-接口示例（注释为有意保留的占位，不是可直接运行的运动方案）：
-
-```ini
-[filament_force]
-diagnostic_enabled: True
-diagnostic_auto: True
-auto_resume_enabled: True
-# diagnostic_force_limit: 填实测正上限
-# resume_gcode: 填已验证的底层恢复宏
-first_layer_z_enabled: False
-```
-
-准备宏和恢复宏取决于设备。核查 PAUSE/RESUME 的 rename_existing、回抽/复进与停靠路径，先在非打印条件下测试。resume_gcode 禁止递归调用 FILAMENT_FORCE_RESUME；模板收到 params.VELOCITY（未给定为空）。禁止无条件安全授权。
+[全功能示例](../filament_force.cfg)启用了两个可选段和自动恢复。首次调试时可以只保留基础段，逐段加入经过实机验证的功能。浮空诊断仍要求确认故障暂停和浮空间隙，自动恢复还需要经过验证的动作与运行时门控。详见[配置手册](CONFIGURATION.zh-CN.md)。
 
 ## 换刀与人工恢复接口
 

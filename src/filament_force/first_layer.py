@@ -19,13 +19,17 @@ class FirstLayerZControl:
     step_mm: float = 0.02
     max_adjustments: int = 3
     cooldown_s: float = 10.0
-    max_height_mm: float = 0.60
+    max_height_mm: float | None = 0.60
     max_force_g: float = 2000.0
     move_speed: float = 2.0
 
     adjustments: int = 0
     applied_mm: float = 0.0
     last_adjusted_at: float | None = None
+
+    def permits_height(self, z_mm: float | None, *, tolerance: float = 0.0) -> bool:
+        return (z_mm is not None and math.isfinite(z_mm) and z_mm >= 0.0
+                and (self.max_height_mm is None or z_mm <= self.max_height_mm + tolerance))
 
     def may_adjust(
         self,
@@ -43,9 +47,7 @@ class FirstLayerZControl:
             return False
         if type(layer) is not int or layer != 1:
             return False
-        if z_mm is None or not math.isfinite(z_mm):
-            return False
-        if z_mm < 0 or z_mm > self.max_height_mm:
+        if not self.permits_height(z_mm):
             return False
         if not math.isfinite(force_g) or not (0 < force_g <= self.max_force_g):
             return False

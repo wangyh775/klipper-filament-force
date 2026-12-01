@@ -110,14 +110,7 @@ If the firmware checkout is elsewhere, change the path. See [installation and up
 
 **2. Configure**
 
-The installer can offer to copy `filament_force.cfg` into `~/printer_data/config/` when run interactively. If you decline the prompt or installation is non-interactive, copy the example manually (change the path if your printer uses a different config directory):
-
-```bash
-mkdir -p ~/printer_data/config
-cp -n ./filament_force.cfg ~/printer_data/config/filament_force.cfg
-```
-
-`cp -n` leaves an existing file untouched. Review the copied `filament_force.cfg`, especially the `sensor` object and any machine-specific settings. If you already have a `[filament_force]` section, merge the required options instead of creating a duplicate. Add this include to your actual `printer.cfg`:
+The installer automatically copies the full-feature example to `~/printer_data/config/filament_force.cfg` when the destination is missing. Use `--config-dir` for other paths. Review the [configuration and migration instructions](docs/CONFIGURATION.md) and qualify the optional stages before adding the include to the active `printer.cfg`:
 
 ```ini
 [include filament_force.cfg]

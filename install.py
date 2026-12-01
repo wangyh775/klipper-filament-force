@@ -132,32 +132,16 @@ def install(klipper_dir: Path, repo_dir: Path) -> None:
 
 def copy_example_cfg(src: Path, dest: Path) -> bool:
     """Copy example cfg if dest is missing. Returns True if copied."""
-    if dest.exists():
+    if dest.exists() or dest.is_symlink():
         return False
+    contents = src.read_bytes()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
+    try:
+        with dest.open("xb") as new_config:
+            new_config.write(contents)
+    except FileExistsError:
+        return False
     return True
-
-
-def offer_example_config(repo_dir: Path) -> None:
-    # Moonraker post_update_script has no TTY. Do not hang on input.
-    if not sys.stdin.isatty():
-        return
-    src = repo_dir / EXAMPLE_CFG
-    dest = PRINTER_CONFIG_DIR / EXAMPLE_CFG
-    if not src.is_file():
-        return
-    if dest.exists():
-        print(f"config already exists: {dest}")
-        return
-    if not PRINTER_CONFIG_DIR.is_dir():
-        print(f"No {PRINTER_CONFIG_DIR}; copy {EXAMPLE_CFG} into printer_data/config")
-        return
-    answer = input(f"Copy {EXAMPLE_CFG} to {dest}? (y/n) ").strip().lower()
-    if answer not in ("y", "yes"):
-        return
-    copy_example_cfg(src, dest)
-    print(f"Copied {dest}")
 
 
 def prompt_restart_klipper() -> None:
@@ -205,6 +189,8 @@ def main() -> None:
     )
     parser.add_argument("--moonraker-dir", type=Path, default=None,
                         help="Optionally install the event component into this Moonraker checkout")
+    parser.add_argument("--config-dir", type=Path, default=PRINTER_CONFIG_DIR,
+                        help="Printer config directory (default: ~/printer_data/config)")
     args = parser.parse_args()
 
     repo_dir = Path(__file__).resolve().parent
@@ -218,11 +204,16 @@ def main() -> None:
             parser.error(str(exc))
         print(f"Moonraker component: {link}")
         print("Add [filament_force_events] to moonraker.conf, then restart Moonraker.")
-    offer_example_config(repo_dir)
-    print("Add to printer.cfg:")
+    config_path = args.config_dir.expanduser() / EXAMPLE_CFG
+    if copy_example_cfg(repo_dir / EXAMPLE_CFG, config_path):
+        print(f"Copied the full-feature example to {config_path}")
+    else:
+        print(f"Kept the existing configuration at {config_path}")
+    print("Review or migrate the CFG before including it or restarting Klipper.")
+    print("When ready, add to printer.cfg:")
     print(f"  [include {EXAMPLE_CFG}]")
     print()
-    print("Then load filament, run FILAMENT_FORCE_CAL_OH_SHIT, SAVE_CONFIG.")
+    print("Set the measured tare reference and qualify the enabled stages before printing.")
     print()
     prompt_restart_klipper()
 

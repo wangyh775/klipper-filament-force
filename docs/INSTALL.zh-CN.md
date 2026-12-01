@@ -2,38 +2,31 @@
 
 简体中文 | [English](INSTALL.md) · [首页](../README.zh-CN.md)
 
-> 依据 #6/#7 整合后的 v0.2；配图为示意。自动诊断、恢复、Z 补偿均须显式启用，尚未完成实机验收。
+## 安装
 
-## 安装与升级
-
-需要兼容 Klipper/Kalico 源码与已标定的 `[load_cell_probe]` 或 `[load_cell]`。使用 Klippy 所在系统用户，打印结束后操作。
+使用 Klippy 服务账号、兼容的 Klipper/Kalico 源码，以及已标定的 `[load_cell_probe]` 或 `[load_cell]`。打印结束后再安装。
 
 ```sh
 cd ~
 git clone https://github.com/wangyh775/klipper-filament-force.git
 cd klipper-filament-force
 ./install.sh ~/klipper
+# 自定义打印机配置目录
+./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-若源码在 ~/kalico，替换参数。脚本将 src/filament_force 符号链接至 klippy/extras/filament_force，删除旧文件 shim、清理缓存；交互时询问复制缺失配置及重启，已有 CFG 不覆盖。安装前检查旧 shim。无需 MCU 编译或独立服务。在 printer.cfg 加入：
+如果源码位于 `~/kalico` 或其他路径，传入实际目录。安装器会链接插件、清除旧 shim 和字节码，并将 `filament_force.cfg` 自动复制到 `~/printer_data/config`，也可用 `--config-dir` 指定目录。非交互执行也会复制，目标文件已存在时保留原文件。
+
+复制的是全功能示例，已启用在线 Z 补偿、自动浮空诊断和自动恢复。按[配置手册](CONFIGURATION.zh-CN.md)填写实测参数并验证后再加载。只开基础监控时，省略 Z 补偿和诊断两个可选段。配置就绪后，在生效的 `printer.cfg` 加入下列 include，再在空闲时重启。
 
 ```ini
 [include filament_force.cfg]
 ```
 
-升级先备份 CFG/模型 JSON，git pull --ff-only 后重跑相同安装命令；手工合入新增项。重启后 FILAMENT_FORCE_QUERY。Moonraker 更新管理（仅默认固件目录与服务名）：
+## 升级与回滚
 
-```ini
-[update_manager filament_force]
-type: git_repo
-path: ~/klipper-filament-force
-origin: https://github.com/wangyh775/klipper-filament-force.git
-primary_branch: main
-managed_services: klipper
-is_system_service: False
-post_update_script: install.sh
-```
+先备份正在使用的 CFG、挤出力模型和 Z 账本。按[迁移说明](CONFIGURATION.zh-CN.md#旧配置迁移)迁移，再执行 `git pull --ff-only` 和安装脚本。重启前确认生效 CFG 已改为新格式，原先关闭的功能保持缺段。Git 拉取会保留已有 CFG，这次布局变更应手动升级，便于先迁移再重启。
 
-回滚时停止打印，禁用 include、恢复旧 CFG/模型备份，或切回已验证提交重跑安装器并重启。不要混用不兼容模型。
+重启后执行 `FILAMENT_FORCE_QUERY`。回滚时在空闲状态切回已验证提交、重跑安装器，并恢复对应 CFG 和模型备份后重启。Z 账本用于核对偏移，需妥善保留。
 
-可选独立 Moonraker 通知需要单独安装组件并配置 [filament_force_events]，详见 [events](EVENTS.zh-CN.md).
+可选的 Moonraker 事件转发见[事件接口](EVENTS.zh-CN.md)。

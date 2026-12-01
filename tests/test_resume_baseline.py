@@ -12,7 +12,6 @@ def make_monitor(monkeypatch: pytest.MonkeyPatch, *, shift: float = 0.0,
                  missing: bool = False, motion: bool = False) -> FilamentForce:
     m = FilamentForce.__new__(FilamentForce)
     m._diag = FreeAirDiagnostic(reference=1000.0)
-    m.diagnostic_limit = 2000.0
     m.oh_shit_force = 4000.0
     m.diagnostic_max_sample_gap_s = 0.05
     m.baseline_max_span_g = 100.0

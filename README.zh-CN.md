@@ -110,14 +110,7 @@ cd klipper-filament-force
 
 **2. 配置**
 
-安装器在交互模式下可以询问是否将 `filament_force.cfg` 复制到 `~/printer_data/config/`。如果没有选择复制，或安装过程为非交互模式，请手动复制示例文件（若打印机使用其他配置目录，请替换路径）：
-
-```bash
-mkdir -p ~/printer_data/config
-cp -n ./filament_force.cfg ~/printer_data/config/filament_force.cfg
-```
-
-`cp -n` 不会覆盖已有文件。检查复制后的 `filament_force.cfg`，尤其是 `sensor` 对象及机器相关参数。如果现有配置已经包含 `[filament_force]`，应合并所需参数，不要重复定义配置段。在实际使用的 `printer.cfg` 中加入：
+安装器会自动将全功能示例复制到 `~/printer_data/config/filament_force.cfg`，已有文件会保留。其他目录用 `--config-dir` 指定。按[配置与迁移说明](docs/CONFIGURATION.zh-CN.md)完成参数核对和实机验证，再在生效的 `printer.cfg` 中加入：
 
 ```ini
 [include filament_force.cfg]

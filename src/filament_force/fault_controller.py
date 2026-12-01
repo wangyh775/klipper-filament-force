@@ -298,7 +298,7 @@ def _handle_trip(
             z, homed = self._first_layer_z_position()
             self._diag_first_layer = (
                 self._incident_layer == 1 and homed and z is not None and math.isfinite(z)
-                and 0 <= z <= self.first_layer.max_height_mm
+                and z >= 0.0
             )
         except Exception:
             logging.exception("filament_force: could not capture trip layer")

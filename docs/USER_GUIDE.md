@@ -38,30 +38,15 @@ Cold calibration is optional, not a commissioning requirement. It disables norma
 
 ## Deployment profiles
 
-Merge only the relevant options into the existing section; do not duplicate [filament_force]. These are staged profiles, not universal safe settings.
-
-| Profile | diagnostic_enabled | diagnostic_auto | auto_resume_enabled | first_layer_z_enabled |
+| Profile | Z section | Diagnostic section | `auto` | `auto_resume_enabled` |
 |---|---|---|---|---|
-| Basic | False | False | False | False |
-| Manual diagnosis | True | False | False | False |
-| Automatic recovery after the configured early layers | True | True | True | False |
-| Full feedback | True | True | True | True |
+| Base detection | absent | absent | — | — |
+| Supervised free-air diagnosis | absent | present | False | False |
+| Automatic free-air diagnosis | absent | present | True | False |
+| Online correction in the first N layers | present | optional | as qualified | as qualified |
+| Verified diagnosis with automatic resume | optional | present | True | True |
 
-For profiles with diagnosis enabled, qualify the full `diagnostic_max_extrusion` and configured speed on the machine. Diagnosis uses the printing force limit. Confirm free air before `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1`. For automatic diagnosis, the preparation hook must drain its moves with `M400` before granting clearance with `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`. Validate the resume hook separately. For online Z correction, verify the layer marker, Z homing, axis limits, positive gap direction and offset cleanup. A fault pause in the first configured layers requires supervised manual recovery.
-
-Illustrative template interface (comments are deliberate placeholders, not a runnable motion solution):
-
-```ini
-[filament_force]
-diagnostic_enabled: True
-diagnostic_auto: True
-auto_resume_enabled: True
-# diagnostic_force_limit: set measured positive limit
-# resume_gcode: configure the verified underlying resume macro
-first_layer_z_enabled: False
-```
-
-The preparation and resume macros are machine-specific. Inspect PAUSE/RESUME rename_existing, any retract/prime and park path; test without an active print first. Never call FILAMENT_FORCE_RESUME recursively from resume_gcode. The latter receives params.VELOCITY (empty when omitted). Do not add clearance acknowledgment unconditionally.
+The [full-feature example](../filament_force.cfg) enables both optional stages and automatic resume. For initial commissioning, start with the base section, then add only the sections you have qualified. A diagnosis still requires an owned pause and explicit clearance. Automatic resume also requires a validated recovery action and the runtime verification gates. See the [configuration reference](CONFIGURATION.md).
 
 ## Existing toolchanger and manual resume integration
 

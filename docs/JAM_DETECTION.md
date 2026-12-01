@@ -87,7 +87,7 @@ Ideal continuous E motion, a trusted model, all windows valid and the anomaly st
 
 ## 4. Configuration map
 
-All keys belong to the existing [filament_force] section; the blocks below are logical groups, not separately supported CFG sections. Values are source defaults, not a replacement machine CFG.
+Place the first-jam detector options below in the base `[filament_force]` section. Online correction and free-air diagnosis have their own optional sections.
 
 ```ini
 # Common monitoring and signal gates
@@ -96,7 +96,6 @@ sensor: load_cell_probe
 extruder: extruder
 baseline_time: 0.15
 baseline_max_span_g: 100.0
-baseline_timeout_s: 3.0
 sensor_timeout_s: 2.0
 sample_max_age_s: 1.0
 window_max_sample_gap_s: 0.05

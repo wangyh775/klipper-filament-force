@@ -87,7 +87,7 @@ $$T_w\approx L_E/\bar v_E,\qquad T_{\mathrm{confirm}}\approx N_c L_E/\bar v_E$$
 
 ## 4. 配置参数映射
 
-所有参数均归入现有 [filament_force]；以下仅为逻辑分组，并非支持独立 CFG 配置段。值为源码默认，不是整机替换配置。
+以下首次堵头参数放在基础段 [filament_force]，各组使用注释标题。在线补偿和浮空诊断分别有独立的可选段。
 
 ```ini
 # 公共监控与信号门控
@@ -96,7 +96,6 @@ sensor: load_cell_probe
 extruder: extruder
 baseline_time: 0.15
 baseline_max_span_g: 100.0
-baseline_timeout_s: 3.0
 sensor_timeout_s: 2.0
 sample_max_age_s: 1.0
 window_max_sample_gap_s: 0.05

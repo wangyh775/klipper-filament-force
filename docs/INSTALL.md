@@ -1,39 +1,32 @@
-# Installation
+# Install and upgrade
 
-English | [简体中文](INSTALL.zh-CN.md) · [Home](../README.md)
+[简体中文](INSTALL.zh-CN.md) | English · [Home](../README.md)
 
-> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+## Install
 
-## Install / upgrade
-
-Requires a compatible Klipper/Kalico checkout and calibrated `[load_cell_probe]` or `[load_cell]`. Use the same OS user as Klippy. Stop printing before changes.
+Use the Klippy service account, a compatible Klipper/Kalico checkout and a calibrated `[load_cell_probe]` or `[load_cell]`. Finish the current print before installing.
 
 ```sh
 cd ~
 git clone https://github.com/wangyh775/klipper-filament-force.git
 cd klipper-filament-force
 ./install.sh ~/klipper
+# Alternate printer configuration directory:
+./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-If actual checkout is ~/kalico, pass that instead. The script symlinks src/filament_force to klippy/extras/filament_force, removes the legacy file shim and stale bytecode, may copy the sample config if absent and asks to restart in a TTY. It will not replace an existing CFG. Inspect any legacy shim before installing. No MCU rebuild or separate service. Add to printer.cfg:
+Pass the actual Klippy checkout, such as `~/kalico`, if it differs. The installer links the extra, removes the legacy shim and stale bytecode, and automatically copies `filament_force.cfg` to `~/printer_data/config` or the directory selected by `--config-dir`. This works without a TTY. An existing destination is preserved.
+
+The copied file is a full-feature example with online Z correction, automatic free-air diagnosis and automatic resume enabled. Review the qualification instructions in [configuration](CONFIGURATION.md) and set machine-specific values before including it. For base monitoring, omit the Z and diagnostic sections. When the configuration is ready, add the following to the active `printer.cfg` and restart while idle.
 
 ```ini
 [include filament_force.cfg]
 ```
 
-For upgrades back up CFG/model JSON, run git pull --ff-only then the same install command; merge new options manually. Restart and run FILAMENT_FORCE_QUERY. Moonraker manager (default firmware path/service only):
+## Upgrade and rollback
 
-```ini
-[update_manager filament_force]
-type: git_repo
-path: ~/klipper-filament-force
-origin: https://github.com/wangyh775/klipper-filament-force.git
-primary_branch: main
-managed_services: klipper
-is_system_service: False
-post_update_script: install.sh
-```
+Back up the active CFG, force model and Z ledger. Follow the [migration map](CONFIGURATION.md#migrating-older-cfgs), then pull with `git pull --ff-only`, run the installer again, and restart only after the active CFG has been migrated. Keep formerly disabled stages absent. A Git pull alone leaves the existing printer CFG intact. Use a manual upgrade for this layout change so that you can migrate the file before a service restart.
 
-For rollback stop printing, disable the include, restore the previous CFG and model backup, or check out a known working commit and rerun installer; restart. Do not downgrade with an incompatible model file.
+Run `FILAMENT_FORCE_QUERY` after restarting. To roll back while idle, check out the known working commit, rerun the installer, then restore the matching CFG and model backup before restarting. Preserve the Z ledger for reconciliation.
 
-Optional named Moonraker notifications require separately installing the component and configuring [filament_force_events]; see [events](EVENTS.md).
+For optional Moonraker event forwarding, follow the [event interface guide](EVENTS.md).

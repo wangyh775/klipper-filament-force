@@ -22,7 +22,7 @@ Both are optional weak overrides; omit to use defaults. Default resume prefers a
 
 ## Online correction
 
-`z_adjust_first_layers` counts eligible layers starting at layer 1. Absolute force
+Adding `[filament_force_z_adjust]` enables online correction. `z_adjust_first_layers` counts eligible layers starting at layer 1. Absolute force
 uses the fixed step, default +0.05 mm. Statistical HIGH can use a measured
 force-to-gap slope or the fixed step. Both share three adjustments and +0.15 mm
 per job. Once the scheduled offset takes effect, the original printing detector
