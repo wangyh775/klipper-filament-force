@@ -6,7 +6,7 @@ Filament Force is a standalone Klippy extra. Event production, local pause and r
 
 ## Optional native Moonraker notifications
 
-Follow [install and upgrade](INSTALL.md#optional-moonraker-notifications) to enable the optional component.
+Follow [installation](INSTALL.md#optional-moonraker-notifications) to enable the optional component.
 
 Connect to the standard /websocket endpoint (normally port 7125), authenticate according to the server policy, and listen for these JSON-RPC notifications. No client-specific registration or subscription is required for the named notifications. The component registers notifications with Moonraker's register_notification API and uses a single internal objects subscription; it preserves the original payload.
 

@@ -2,63 +2,157 @@
 
 简体中文 | [English](USER_GUIDE.md) · [首页](../README.zh-CN.md) · [配置参考手册](CONFIGURATION.zh-CN.md)
 
-按[安装与升级](INSTALL.zh-CN.md)准备好插件后，建议先接通基础监控，再按需启用首层补偿和二次诊断。本页按一次实际调试的顺序说明操作。
+本手册从首次安装后的基础配置开始，说明怎样接入打印 G-code、判断监控是否生效、处理一次故障，以及怎样逐项开启首层补偿或二次浮空诊断。
 
-![首次启用从基础监控开始，逐步加入可选功能](media/zh-CN/first-print-setup.svg)
+![从配置基础监控、测去皮到监督试打与可选功能](media/zh-CN/first-print-setup.svg)
 
-## 1. 先启用基础监控
+## 它有什么用
 
-只加载 `[filament_force]`，把 `sensor` 和 `extruder` 指向本机的对象。确认称重标定、数据流和机台安全载荷。应用配置后，在控制台执行：
+插件用称重传感器测量挤出机构的负载。打印中检查两类堵头证据：绝对力是否持续超限，以及相近进给速度下的受力是否连续偏高。持续低力用于发现断料或送料丢失。确认异常后可以请求暂停，避免整件继续在异常送料状态下打印。
 
-```gcode
-FILAMENT_FORCE_QUERY
+基础检测使用已经标定的称重数据和打印时的实际进给窗口。统计判定会从健康打印里学习参考。可选的**首层动态补偿**在前几层尝试有限抬 Z。可选的**二次浮空诊断**在已暂停且确认间隙后，用一段有限挤出复查高阻力。自动恢复有独立开关和运行门控。想理解判据可阅读[基础检测与首次堵头](JAM_DETECTION.zh-CN.md)。
+
+## 第一次配置
+
+1. 完成[安装](INSTALL.zh-CN.md)，确认实际 Klipper/Kalico 源码路径与配置目录。
+2. 找到已标定称重对象和常用挤出机。单挤出机通常是 `load_cell_probe` 和 `extruder`，实际以本机段名为准。
+3. 首次使用先加载基础段。安装器复制的是全功能示例，下面是一份用于基础监控的起点。已有 CFG 中合并同一段，已有的传感器、宏和机台标定值按实际配置保留。
+
+```ini
+# filament_force.cfg
+[filament_force]
+sensor: load_cell_probe
+extruder: extruder
+continuous_detection: True
+model_persistence: True
+model_profile: default
+# tare_reference_g: <下面测得的有符号参考力>
 ```
 
-先看传感器是否就绪。空闲时尚未布防是正常状态，待实际打印和有效去皮后再确认。首次调试可以采用[参考手册里的完整基础段](CONFIGURATION.zh-CN.md#filament_force)。
+在生效的 `printer.cfg` 添加：
 
-## 2. 测热态去皮，再接入 PRINT_START
+```ini
+[include filament_force.cfg]
+```
 
-在目标打印温度、喷嘴浮空、挤出机构确认卸载且运动停止时，运行：
+待机时重启 Klipper，在 Mainsail 或 Fluidd 控制台执行 `FILAMENT_FORCE_QUERY`。传感器应显示就绪。此时尚未开始打印，`armed=no` 是正常的。全部参数和默认值见[配置参考手册](CONFIGURATION.zh-CN.md#filament_force)。
+
+## 热态去皮与打印 G-code
+
+### 测一次参考值
+
+将热端稳定在实际打印温度。确认喷嘴与热床、打印件有间隙，挤出机构未承受外部负载，且所有运动已经结束。运行：
 
 ```gcode
 FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1
 ```
 
-将报告的有符号力写入基础段 `tare_reference_g`。每次打印在最后一次接触式探测结束、喷嘴移到浮空位置后、首个正向 E 动作之前执行 `FILAMENT_FORCE_TARE CONFIRM=1`。保留本机原有的升温、归位、探测和浮空运动顺序。在换刀导致旧参考失效后为新工具重新去皮。
+`CHECK=1` 返回当前实测的参考力。将读数连同正负号写入 `tare_reference_g`，保存 CFG 并重启 Klipper。更改称重布置、标定或打印工况后，重新确认是否要使用新的参考与模型标识。
 
-## 3. 用健康打印学习
+### 每次打印建立本次去皮
 
-监督一次正常打印，覆盖你常用的 E 轴速度。用 `FILAMENT_FORCE_QUERY` 观察当前速度组窗口数、学习状态、`pending_validation` 和保存错误。缺少足够窗口时继续观察健康打印；模型读回之后也要等新窗口验证。材料、喷嘴、温度、PA 或称重结构改变时，按[模型参数](CONFIGURATION.zh-CN.md#模型学习与保存)使用独立 profile 并重新验证。
+打开切片器实际调用的 `PRINT_START`，或机器负责打印启动的宏。把以下两行放在最后一次接触式探测和已确认的浮空移动之后、擦嘴线或其他首次正向 E 动作之前。
 
-## 4. 按需增加可选功能
+```gcode
+M400
+FILAMENT_FORCE_TARE CONFIRM=1
+```
 
-| 要启用的功能 | 做法 |
+放置顺序是 **热端温度就绪 → 完成归位和最后一次接触探测 → 喷嘴移到确认有间隙的位置 → 热态去皮 → 开始正向挤出**。沿用本机已有的升温、归位、清洁和探测步骤。上面两行负责等运动结束并锁定本次打印的去皮，浮空位置由机台自己的宏确定。
+
+确保切片器在换层时向 Klipper 上报从 `1` 开始的实际层号。若机器已有 `SET_PRINT_STATS_INFO`，先核对它更新的层号。自行设置时用切片器适用的变量替换以下占位符：
+
+```gcode
+SET_PRINT_STATS_INFO CURRENT_LAYER=<本层的 1 基层号>
+```
+
+默认从第 2 层接纳学习窗口。启用前 N 层在线补偿时，层号也会参与补偿资格判断。
+
+## 监督首件打印，查看是否在学习
+
+使用正常材料和打印参数，选一件能覆盖常用耗材进给速度的模型，现场观察。打印中再次查询：
+
+```gcode
+FILAMENT_FORCE_QUERY
+```
+
+| 看什么 | 怎么判断 |
 |---|---|
-| 首层自动补偿 | 确认切片上报从 1 开始的有效层号，并验证正向补偿增大喷嘴间隙。再添加 [Z 补偿段](CONFIGURATION.zh-CN.md#filament_force_z_adjust)，设置机台适用的单次和累计限值。 |
-| 人工浮空诊断 | 验证安全停车及出料路径，确定整段挤出可接受的距离。添加[诊断段](CONFIGURATION.zh-CN.md#filament_force_diagnostic)，保持 `auto: False`。 |
-| 自动浮空诊断 | 在前一步就绪后，用实测的准备宏确认运动排空和间隙，再设 `auto: True`。 |
-| 自动恢复 | 先验证本机暂停与恢复宏。明确设置 `auto_resume_enabled: True`，保留早期层人工处理范围。 |
+| 传感器与布防 | `sensor=…:ready` 表示能使用传感器。实际打印且已取得有效去皮时，检查 `armed=yes`。 |
+| 学习窗口 | 观察当前 E 轴速度组的窗口数。用正常打印累积有效窗口，并检查切片层号是否到达 `learn_from_layer`。 |
+| 模型读回 | 重启后读取的旧模型会等待新窗口验证。刚读回时出现待验证状态属于正常流程。 |
+| 保存与故障 | 查看模型保存状态、保护故障及最后故障来源。出现错误时先保留日志和当前模型。 |
 
-### 换刀与耗材检查
+只在需要排查窗口细节时临时打开日志，结束后关闭：
 
-在机台换刀动作前调用 `FILAMENT_FORCE_SUPPRESS_BEGIN`。拾取成功后调用 `FILAMENT_FORCE_SUPPRESS_END TOOL=<工具号>`，空停靠后调用不带 `TOOL` 的结束宏。之后重新取得有效去皮。宏定义见[参考手册](CONFIGURATION.zh-CN.md#g-code-宏)。主动耗材检查会执行回抽和复进，现场确认运动和温度之后再使用；结果由后续宏读取，因为 Klipper 先渲染当前宏的模板。
+```gcode
+FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
+FILAMENT_FORCE_QUERY
+FILAMENT_FORCE_SET DEBUG_LOG=0
+```
 
-## 5. 处理一次故障暂停
+`FILAMENT_FORCE_SET` 修改运行值。要在重启后保留调参，把确认过的值写回 CFG。要区分不同材料、喷嘴或工艺，可设置独立 `model_profile`。清空当前工具模型的 `FILAMENT_FORCE_RESET` 适合已确认参考失效的情况，操作后要重新去皮并学习。
 
-先在控制台看 `last_trip_source`、保护状态、模型可信度和暂停归属，检查耗材、喷嘴或采样。需要进行浮空复判且已配置该段时，按[浮空诊断条件](DIAGNOSTIC.zh-CN.md)完成停车、间隙确认及诊断。排故后，普通暂停使用 `RESUME`，插件拥有的故障暂停使用 `FILAMENT_FORCE_RESUME`。出现未解决的 Z 账本时先空闲核对实际偏移。
+## 怎样处理一次故障
+
+| 场景 | 操作 |
+|---|---|
+| 普通暂停 | 处理完成后从机台原生 `RESUME` 恢复。 |
+| 插件报告堵头或断料并确认暂停 | 查看 `FILAMENT_FORCE_QUERY`，检查送料路径、喷嘴、耗材和保护状态。排故并满足去皮、工具及采样条件后，用 `FILAMENT_FORCE_RESUME`。 |
+| 希望由插件接管一次人工故障暂停 | 在正常打印、当前没有待处理故障时用 `FILAMENT_FORCE_PAUSE`，随后使用插件的故障恢复命令。 |
+| Z 账本提示需要人工核对 | 在机器空闲时先实测并核对坐标与偏移，再用 `FILAMENT_FORCE_Z_ACK CONFIRM=1` 确认。 |
+
+常用命令的完整语法、可选参数和宏接口见[命令参考](CONFIGURATION.zh-CN.md#命令参考)。
+
+## 逐项开启可选功能
+
+### 首层动态补偿
+
+先确认切片层号从 1 开始、Z 已归位，以及正向补偿确实增大喷嘴与打印面的距离。准备好适合本机的层数、单次步长与累计上限，再加 `[filament_force_z_adjust]`。加入段就启用。下面展示固定步长的写法，数值需要按本机确认。
+
+```ini
+[filament_force_z_adjust]
+z_adjust_first_layers: 1
+z_adjust_statistical_strategy: fixed
+first_layer_z_max_height: 0.60
+first_layer_z_step: 0.05
+first_layer_z_max_total: 0.15
+first_layer_z_max_adjustments: 3
+```
+
+`first_layer_z_max_height` 约束触发时报告的 G-code Z 坐标。步长和累计上限约束插件施加的偏移量。使用 `force_error` 时还需填写实测力与间隙斜率。详见[首层自动补偿](Z_ADJUSTMENT.zh-CN.md)。
+
+### 手动浮空诊断，再考虑自动诊断
+
+基于本机废料路径和热端负载，确定安全停车位置以及整段 G1 可执行的挤出距离。添加 `[filament_force_diagnostic]`、填好经过验证的 `extrusion_distance`，先用 `auto: False` 和 `auto_resume_enabled: False`。
+
+当插件已经确认堵头暂停，而且喷嘴已安全停靠、浮空、队列排空后，可在控制台手动执行：
+
+```gcode
+FILAMENT_FORCE_DIAGNOSE CLEARANCE=1
+```
+
+先看结果，再决定排故或人工恢复。若要自动发起诊断，设置 `auto: True`，并在机台验证过的 `FILAMENT_FORCE_JAM_ACTION` 中完成停车、等待 `M400` 和实际间隙确认后调用 `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`。若还需要自动续打，再单独评估 `auto_resume_enabled` 与本机恢复宏。中途出现高力时，排队的诊断 G1 仍可能继续执行，所以距离要按整段运动评估。见[二次浮空诊断](DIAGNOSTIC.zh-CN.md)。
+
+### 换刀和主动耗材检查
+
+机台执行换刀前用 `FILAMENT_FORCE_SUPPRESS_BEGIN` 包住运动，工具成功拾取后用 `FILAMENT_FORCE_SUPPRESS_END TOOL=<工具号>` 恢复监控。空停靠后省略 `TOOL`。换刀完成后为当前工具建立有效去皮。
+
+有疑问时可现场使用 `FILAMENT_FORCE_CHECK_SPIKE` 执行一次回抽、复进并观察力变化。该命令会移动 E 轴，测试前检查温度、喷嘴间隙和出料路径。宏读取结果要放在**后续宏**，因为当前宏会提前渲染整段模板。
 
 ## 常见问题
 
 | 现象 | 从哪里查 |
 |---|---|
-| 启动或配置查询异常 | 核对实际 include、配置段和参数迁移，查看 Klippy 与 Moonraker 日志。 |
-| 待机或打印时未布防 | 区分待机和实际打印，检查传感器、热态去皮、监控开关与抑制状态。 |
-| 反复出现同类误判 | 保留故障来源和受力窗口，排查送料、温度、PA、流量与速度组后再调参数。 |
-| 拒绝浮空诊断 | 核对暂停归属、同工具同温度、浮空间隙、距离及该故障是否已诊断。 |
-| 浮空通过却没有恢复 | 核对恢复开关、层号、可信速度参考、恢复动作、尝试预算和 Z 账本。 |
-| Z 补偿未触发 | 核对归位、实际层号、排队层号、触发高度、冷却和剩余预算。 |
+| 命令未知或启动失败 | 核对实际 include、配置段和 Klippy 日志；界面状态异常时再对照 Moonraker 日志。 |
+| 打印时没布防 | 检查传感器状态、有效去皮、打印状态、监控开关和换刀抑制是否结束。 |
+| 模型迟迟不成熟 | 检查切片层号、速度组、每窗进给量与样本质量。先覆盖足够的健康打印窗口。 |
+| 反复误判 | 保留故障来源和受力窗口，排查送料、温度、PA、流量与速度组，再调参数。 |
+| 拒绝浮空诊断 | 检查插件是否拥有暂停、工具与温度是否匹配、浮空间隙、距离和是否已用过该次诊断。 |
+| 浮空通过却保持暂停 | 检查自动恢复授权、层号、可信速度参考、恢复动作、尝试预算与 Z 账本。 |
+| Z 补偿未触发 | 核对归位、当前层号、触发高度、预算、冷却间隔及实际运动限位。 |
 | 远程事件缺失 | 先查看本地 `filament_force.events`，再检查订阅、保留队列和消费端去重。[事件协议](EVENTS.zh-CN.md)说明可见范围。 |
 
 ## 高级标定与误判处理
 
-调试时使用 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0` 并保留 `klippy.log`。先处理真实故障和传感器异常，再决定是否重学。冷挤出标定属于可选的高载荷操作，仅在机台允许且现场监督时采用。命令、阈值和条件见[参考手册](CONFIGURATION.zh-CN.md#主动检查测试和标定)。
+冷挤出标定属于可选的高载荷操作。只有确认挤出机构、耗材和称重传感器可承受且现场监督时使用。先处理真实堵塞或采样异常，再决定是否重学或改变力阈值。见[标定命令与参数](CONFIGURATION.zh-CN.md#主动检查测试和标定)。

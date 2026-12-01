@@ -6,7 +6,7 @@ Filament Force 是独立 Klippy Extra。本地检测、暂停、恢复及事件�
 
 ## 可选 Moonraker 原生通知
 
-先按[安装与升级](INSTALL.zh-CN.md#可选-moonraker-通知组件)启用可选组件。
+先按[安装手册](INSTALL.zh-CN.md#可选-moonraker-通知组件)启用可选组件。
 
 连接标准 /websocket 端点（通常 7125 端口），按服务端策略认证，监听下列 JSON-RPC 通知。独立通知无需客户端额外注册或订阅。组件使用 Moonraker register_notification 注册，并在内部订阅对象状态，保留原始负载。
 

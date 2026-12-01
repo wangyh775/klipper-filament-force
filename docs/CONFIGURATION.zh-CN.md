@@ -10,11 +10,9 @@
 - [`[filament_force_gcode]` 和独立宏](#filament_force_gcode)
 - [G-code 宏](#g-code-宏)
 - [命令参考](#命令参考)
-- [从旧配置升级](INSTALL.zh-CN.md#旧配置迁移)
+- [旧配置归档](../CHANGELOG.md#旧配置迁移)
 
 **只做基础监控时，使用 `[filament_force]`。** 加入 Z 补偿段或浮空诊断段即启用对应功能。下文的 INI 展示实际写法。源码默认与示例值有差异时，参数说明会明确标出。仓库的[全功能示例](../filament_force.cfg)同时开启在线补偿、自动诊断和自动恢复，加载前按实机验证。
-
-![基础段、可选段与独立的自动恢复授权](media/zh-CN/configuration-sections.svg)
 
 力值单位 `gf` 表示标定后的克力。E 距离与 E 速度指耗材的进给距离和速度。
 
@@ -473,4 +471,4 @@ FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 
 ## 旧配置迁移
 
-旧段的位置、参数改名和退役项见[安装与升级中的迁移对照](INSTALL.zh-CN.md#旧配置迁移)。
+旧段的位置、参数改名和退役项见[版本归档中的旧配置对照](../CHANGELOG.md#旧配置迁移)。

@@ -11,8 +11,6 @@ Find a complete INI block for each stage, followed by option definitions. The sa
 - [G-code macros](#g-code-macros)
 - [Command reference](#command-reference)
 
-![The base section, optional stage sections and independent resume permission](media/en/configuration-sections.svg)
-
 The [full-feature example](../filament_force.cfg) enables both optional sections, automatic diagnosis and resume. Values labeled as measured are machine-specific. Force uses calibrated gram-force equivalents (gf), and E distance and speed describe filament feed.
 
 ## [filament_force]
@@ -457,4 +455,4 @@ See [Klipper G-code reference](https://www.klipper3d.org/G-Codes.html).
 
 ## Migrating older CFGs
 
-See the [migration map in Install and upgrade](INSTALL.md#migrating-older-cfgs).
+See the [legacy configuration map in the version archive](../CHANGELOG.md#migrating-older-cfgs).

@@ -2,63 +2,157 @@
 
 [简体中文](USER_GUIDE.zh-CN.md) | English · [Home](../README.md) · [Reference manual](CONFIGURATION.md)
 
-Follow [install and upgrade](INSTALL.md) first. Start with base monitoring and add online correction or diagnosis after qualifying the relevant machine behavior.
+This guide takes you from base configuration to your first monitored print. It also covers print G-code, console checks, fault handling and the optional stages.
 
-![Start with base monitoring and add qualified optional stages](media/en/first-print-setup.svg)
+![Start with base monitoring, tare and a healthy print before adding optional stages](media/en/first-print-setup.svg)
 
-## 1. Enable base monitoring
+## What it does
 
-Load only `[filament_force]` and select your actual `sensor` and `extruder`. Confirm load-cell calibration, sample delivery and acceptable machine force. After loading the CFG, query status:
+The extra measures extrusion load with a calibrated load cell. It checks for sustained absolute overload and repeated high force relative to similar feed rates. Repeated low load can indicate runout or lost feed. Confirmed evidence can request a fault pause so the print does not continue in a bad feed condition.
 
-```gcode
-FILAMENT_FORCE_QUERY
+Base monitoring uses qualified samples and normal print windows to learn statistical references. Optional **early-layer online Z correction** attempts a bounded lift during the first layers. Optional **free-air diagnosis** rechecks resistance in one bounded extrusion after a fault pause and clearance acknowledgement. Automatic resume is a separate permission. See [base detection](JAM_DETECTION.md) for the decision rules.
+
+## Configure it for the first time
+
+1. Complete [installation](INSTALL.md) using the actual Klipper/Kalico checkout and printer config directory.
+2. Identify the calibrated force object and the extruder. A typical single-extruder setup uses `load_cell_probe` and `extruder`. Use your machine's names.
+3. Load only the base section for the first print. The installer copies the full-feature example. The block below is a starting point for basic monitoring. Merge it into an existing machine CFG with one definition of the section and retain qualified machine-specific settings.
+
+```ini
+# filament_force.cfg
+[filament_force]
+sensor: load_cell_probe
+extruder: extruder
+continuous_detection: True
+model_persistence: True
+model_profile: default
+# tare_reference_g: <signed force reading from the next step>
 ```
 
-Check that the sensor is ready. An idle printer may be unarmed. Recheck during a supervised print after tare is locked. Start from the [complete base section](CONFIGURATION.md#filament_force).
+Include the file from the active `printer.cfg`:
 
-## 2. Measure hot tare and wire PRINT_START
+```ini
+[include filament_force.cfg]
+```
 
-At printing temperature, with the nozzle clear, extrusion load released and motion settled, run:
+Restart Klipper at idle. In Mainsail or Fluidd, run `FILAMENT_FORCE_QUERY` and check that sensing is ready. `armed=no` is expected at idle. For the complete option list, see the [base configuration reference](CONFIGURATION.md#filament_force).
+
+## Hot tare and print G-code
+
+### Measure the machine reference
+
+Reach stable printing temperature with the nozzle safely clear, the extrusion mechanism unloaded and motion settled. Run:
 
 ```gcode
 FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1
 ```
 
-Write the signed force to `tare_reference_g`. For each print, run `FILAMENT_FORCE_TARE CONFIRM=1` after the final contact probe and the move to verified clearance, before the first positive E move. Preserve the machine's own heating, homing and safe probe sequence. Requalify the tare after changes that invalidate it, such as changing tools.
+Enter the result, including its sign, as `tare_reference_g`. Save the CFG and restart. Requalify the reference and profile after changes that affect load or calibration.
 
-## 3. Learn from healthy printing
+### Capture tare for each print
 
-Supervise a normal print at representative E speeds. Check the current bin's window count, model state, `pending_validation` and save errors with `FILAMENT_FORCE_QUERY`. Restored references require live validation. Use a separate profile and requalify the reference when material, nozzle, temperature, PA or load-cell hardware changes. See [model options](CONFIGURATION.md#model-learning-and-storage).
+Find the `PRINT_START` or equivalent start macro used by your slicer. Insert the two lines below after the final contact probe and a move to verified clearance, before the prime line or any other positive E move.
 
-## 4. Add optional stages as needed
+```gcode
+M400
+FILAMENT_FORCE_TARE CONFIRM=1
+```
 
-| Feature | Setup |
+The sequence is **stable hotend → homing and final contact probe → verified clearance → tare → positive extrusion**. Keep your machine's own heating, probing, cleaning and clearance logic. The two commands wait for motion and capture the current tare.
+
+Keep one-based layer reports from the slicer. If the setup already calls `SET_PRINT_STATS_INFO`, check the values it sends. A manual slicer template uses the slicer's actual layer variable in place of the placeholder:
+
+```gcode
+SET_PRINT_STATS_INFO CURRENT_LAYER=<one-based-layer>
+```
+
+Learning defaults to layer 2. Layer reporting is also used by early-layer correction.
+
+## Supervise a healthy print and inspect the model
+
+Use a normal material and representative E feed rates. During the print, inspect:
+
+```gcode
+FILAMENT_FORCE_QUERY
+```
+
+| Field | What to look for |
 |---|---|
-| Early-layer Z correction | Verify one-based slicer layers and that positive correction increases clearance. Add the [Z section](CONFIGURATION.md#filament_force_z_adjust) with qualified step and cumulative limits. |
-| Manual free-air diagnosis | Qualify parking, clearance, waste path and the entire queued extrusion. Add the [diagnostic section](CONFIGURATION.md#filament_force_diagnostic) with `auto: False`. |
-| Automatic free-air diagnosis | Use a verified preparation macro to drain motion and acknowledge clearance, then set `auto: True`. |
-| Automatic resume | Verify the machine's pause and resume actions first. Opt in with `auto_resume_enabled: True` and keep early-layer manual recovery. |
+| Sensor and arming | `sensor=…:ready` indicates a usable stream. With an active print and valid tare, check for `armed=yes`. |
+| Learning-window counts | Check counts in the current speed bin and that the reported layer is eligible for learning. |
+| Restored reference | A saved reference waits for validation by live print windows after restart. |
+| Save and fault status | If there is a persistence or protection fault, preserve the logs and the existing model first. |
 
-### Toolchanges and active filament checks
+For temporary detail:
 
-Bracket toolchanges with `FILAMENT_FORCE_SUPPRESS_BEGIN` and `FILAMENT_FORCE_SUPPRESS_END TOOL=<tool>` after a successful pickup. Omit `TOOL` after an empty park. Requalify tare after switching tools or clearing the old reference. Macro bodies are in the [reference manual](CONFIGURATION.md#g-code-macros). The active presence check moves E under supervised conditions, and a subsequent macro can read its result after the original template has expanded.
+```gcode
+FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
+FILAMENT_FORCE_QUERY
+FILAMENT_FORCE_SET DEBUG_LOG=0
+```
 
-## 5. Handle a fault pause
+SET changes runtime settings. To retain a qualified value, write it into the CFG. Use separate `model_profile` values for different materials, nozzles or processes. Reset the current history only after confirming that the reference is invalid, then requalify tare and learn again.
 
-Check source, protection, model trust and ownership in the console. Inspect the filament path, nozzle and sensing. For a configured second diagnosis, follow [parking and clearance](DIAGNOSTIC.md) before attempting it. After resolving the cause, use native `RESUME` for a normal pause and `FILAMENT_FORCE_RESUME` for a plugin-owned fault pause. Reconcile actual offsets at idle if the Z ledger is unresolved.
+## Handle pauses and faults
+
+| Situation | Action |
+|---|---|
+| Normal pause | After attending to the print, use native `RESUME`. |
+| Confirmed plugin-owned jam or runout pause | Query status and inspect filament, nozzle and sensing. Resolve the problem, then use `FILAMENT_FORCE_RESUME` when tare, current tool and fresh samples qualify. |
+| Request a plugin-owned manual pause | During an active print without an existing fault, use `FILAMENT_FORCE_PAUSE`. Use the plugin recovery command after resolving it. |
+| Unresolved Z ledger | Reconcile actual coordinates and offset while idle. Acknowledge with `FILAMENT_FORCE_Z_ACK CONFIRM=1` after checking. |
+
+See the [command reference](CONFIGURATION.md#command-reference) for syntax, options and macro contracts.
+
+## Enable optional stages individually
+
+### Early-layer online Z correction
+
+Verify one-based layer reports, homing and that a positive offset increases clearance. Add `[filament_force_z_adjust]` after qualifying an appropriate step and cumulative limit. The example shows fixed-step syntax. Verify the values for your machine.
+
+```ini
+[filament_force_z_adjust]
+z_adjust_first_layers: 1
+z_adjust_statistical_strategy: fixed
+first_layer_z_max_height: 0.60
+first_layer_z_step: 0.05
+first_layer_z_max_total: 0.15
+first_layer_z_max_adjustments: 3
+```
+
+The height ceiling applies to current G-code Z. The step and cumulative limit apply to the offsets owned by the plugin. `force_error` additionally requires the measured force-to-gap slope. See [online Z correction](Z_ADJUSTMENT.md).
+
+### Start with manual free-air diagnosis
+
+Qualify safe parking and a waste path, then determine a safe distance for the **whole** queued extrusion. Add `[filament_force_diagnostic]`, set the measured `extrusion_distance` and start with `auto: False` and `auto_resume_enabled: False`.
+
+After a confirmed fault pause, safe parking and drained motion, manually diagnose only with verified clearance:
+
+```gcode
+FILAMENT_FORCE_DIAGNOSE CLEARANCE=1
+```
+
+Read the result before resolving the fault and resuming. To enable automatic initiation later, set `auto: True`. In your qualified `FILAMENT_FORCE_JAM_ACTION`, finish parking, wait with `M400` and verify clearance before calling `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`. Assess `auto_resume_enabled` separately with the actual resume path. Pending extrusion can still run after a high-force result, so qualify the entire move. See [free-air diagnosis](DIAGNOSTIC.md).
+
+### Toolchanges and active presence checks
+
+Before parking or pickup, call `FILAMENT_FORCE_SUPPRESS_BEGIN`. After a successful pickup call `FILAMENT_FORCE_SUPPRESS_END TOOL=<n>`. After an empty park call END without a tool. Qualify tare again for the current tool.
+
+An operator can run `FILAMENT_FORCE_CHECK_SPIKE` to retract and prime while monitoring the force change. It moves E. Verify temperature, clearance and waste handling first. Read the result from a subsequent macro because Klipper expands the current template before the motion executes.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| Startup or configuration query fails | Active include and section names, migration instructions, then Klippy and Moonraker logs. |
-| Monitoring stays unarmed | Actual print state, sensor readiness, qualified tare, enable and suppression. |
-| Repeated false triggers | Preserve source and windows. Check feed, temperature, PA, flow and speed bins before editing thresholds. |
-| Diagnosis is refused | Fault-pause ownership, same tool and temperature, clearance, distance, and whether this incident already used its attempt. |
-| Compatible diagnosis without resume | Explicit opt-in, layer, trusted speed reference, validated action, budgets and the Z ledger. |
-| No Z correction | Homing, observed and queued layer, ceiling, cooldown and remaining budget. |
-| Remote event is absent | Check local `filament_force.events`, subscription, retained history and consumer deduplication. See the [event protocol](EVENTS.md). |
+| Command is missing or startup fails | Active include, section names and Klippy log. If the UI is stuck, check Moonraker too. |
+| Monitoring stays unarmed during printing | Sensor, valid tare, print state, enable and toolchange suppression. |
+| Model does not mature | Reported layer, speed-bin counts, usable travel per window and sample quality. Start with healthy print evidence. |
+| Repeated false trips | Preserve source and windows. Check feed, temperature, PA, flow and speed bins before tuning. |
+| Diagnosis is refused | Pause ownership, same tool and temperature, clearance, distance and whether this incident already used its attempt. |
+| Compatible diagnosis stays paused | Resume permission, layer, trusted speed reference, verified action, budgets and ledger. |
+| No Z correction | Homing, observed layer, ceiling, remaining budgets, cooldown and destination limits. |
+| Remote events are absent | Check local `filament_force.events`, subscription, retained history and consumer deduplication. See the [event protocol](EVENTS.md). |
 
 ## Advanced calibration and false alarms
 
-Enable structured logs with `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0` and preserve the relevant Klippy log. Resolve the cause before choosing whether to rebuild model history. Cold-extrusion calibration is optional and applies load to the machine. Supervise it only after qualifying the hardware, and see [command limits](CONFIGURATION.md#active-checks-tests-and-calibration).
+Cold-extrusion force calibration applies substantial load. It is optional and requires qualified hardware and direct supervision. Resolve the fault or sensing problem before resetting the model or changing its threshold. See [calibration commands](CONFIGURATION.md#active-checks-tests-and-calibration).
