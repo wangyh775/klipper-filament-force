@@ -8,6 +8,8 @@
 
 使用 Klippy 服务账号、兼容的 Klipper/Kalico 源码，以及已标定的 `[load_cell_probe]` 或 `[load_cell]`。打印结束后再安装。
 
+确认生效的配置中有 `[virtual_sdcard]`，用于文件打印与提供打印状态，以及 `[pause_resume]`，用于默认故障暂停与恢复。添加前先检查本机已有的 include。
+
 ```sh
 cd ~
 git clone https://github.com/wangyh775/klipper-filament-force.git

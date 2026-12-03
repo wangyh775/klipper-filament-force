@@ -97,6 +97,8 @@ Klippy 核心包负责本地采集、检测、保护与恢复；Moonraker 组件
 
 需要兼容的 Klipper/Kalico 和已标定的称重传感器。首次启用按下面顺序从基础监控开始。
 
+确认生效的配置中有 `[virtual_sdcard]`，用于从上传的文件打印并向插件提供打印状态。默认故障动作还需要 `[pause_resume]` 提供暂停与恢复。已通过其他配置文件加载这些段时，沿用本机配置和宏。
+
 ### 1. 安装插件
 
 在 Klippy 主机上的服务账号下运行：
@@ -148,7 +150,9 @@ FILAMENT_FORCE_TARE CONFIRM=1
 
 ### 4. 试打一件并查看结果
 
-监督一次正常打印。切片器应上报从 1 开始的层号，默认从第 2 层接纳学习窗口。在打印中再执行 `FILAMENT_FORCE_QUERY`，检查布防、速度组窗口数及模型状态。需要看详细窗口时用 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0`。
+上传一个短测试件并从文件启动打印。现场在控制台执行 `PAUSE`，确认任务进入暂停，再执行 `RESUME`，确认机器返回保存的位置并继续打印。
+
+切片器应上报从 1 开始的层号，默认从第 2 层接纳学习窗口。在试打中执行 `FILAMENT_FORCE_QUERY`，检查布防、速度组窗口数及模型状态。需要看详细窗口时用 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0`。
 
 遇到插件故障暂停时先排除送料或采样问题，再用 `FILAMENT_FORCE_RESUME`。普通暂停使用 `RESUME`。需要配置首层补偿、浮空诊断或换刀时，按[用户手册](docs/USER_GUIDE.zh-CN.md)的场景步骤继续设置。
 

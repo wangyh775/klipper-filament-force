@@ -8,6 +8,8 @@
 
 Use the Klippy service account, a compatible Klipper/Kalico checkout and a calibrated `[load_cell_probe]` or `[load_cell]`. Finish the current print before installing.
 
+The active printer configuration needs `[virtual_sdcard]` for file printing and `[pause_resume]` for the default fault pause and resume actions. Check existing includes before adding either section.
+
 ```sh
 cd ~
 git clone https://github.com/wangyh775/klipper-filament-force.git

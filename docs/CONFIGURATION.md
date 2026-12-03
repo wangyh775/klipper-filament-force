@@ -273,11 +273,11 @@ diagnostic_shutdown_on_limit: False
 
 ### Free-air diagnosis
 
-- `extrusion_distance` Qualified distance of the single native G1. Default required. Units and limits: mm; >0 and ≤100.
+- `extrusion_distance` Required, qualified distance of the single native G1, in mm, greater than 0 and at most 100. At startup and before diagnosis, it must cover at least `detection_length × max(confirm_windows, healthy_windows)`. With defaults, this is 21 mm of effective feed.
 - `auto` Start diagnosis after verified clearance. Default `False`. Units and limits: bool.
 - `match_speed` Match the fault speed up to the configured speed. Default `False`. Units and limits: bool.
 - `speed` E-axis feed rate. Default `3.0`. Units and limits: mm/s; 0.5–6.
-- `timeout` Maximum evidence duration. Default `60.0`. Units and limits: s; >0 and ≤180.
+- `timeout` Maximum evidence duration in seconds, greater than 0 and at most 180. It must exceed `extrusion_distance / speed + 1` at startup. When `match_speed` picks a lower speed, the same check uses the actual diagnostic speed before the move. Default `60.0`.
 - `healthy_windows` Required healthy diagnosis windows. Default `3`. Units and limits: count; ≥1.
 
 ### Automatic recovery after diagnosis

@@ -274,11 +274,11 @@ diagnostic_shutdown_on_limit: False
 
 ### 浮空诊断
 
-- `extrusion_distance` 必填。单条原生 G1 的进给距离，单位 mm，范围为 `0 < 值 ≤ 100`。按机台和出料路径验证整段运动。普通 PAUSE 无法可靠取消已排队的 G1。诊断前会检查距离至少达到 `detection_length × max(confirm_windows, healthy_windows)`。默认需要三个 7 mm 窗口，至少 21 mm 有效进给。全功能示例的 24 mm 是填写示例，须考虑实际可用窗口和余量。
+- `extrusion_distance` 必填。单条原生 G1 的进给距离，单位 mm，范围为 `0 < 值 ≤ 100`。按机台和出料路径验证整段运动。普通 PAUSE 无法可靠取消已排队的 G1。启动时和诊断前都会检查距离是否达到 `detection_length × max(confirm_windows, healthy_windows)`。默认需要三个 7 mm 窗口，至少 21 mm 有效进给。全功能示例的 24 mm 是填写示例，须考虑实际可用窗口和余量。
 - `auto` 明确确认浮空间隙后自动发起诊断。设为 `False` 时由操作者发起。默认 `False`。
 - `match_speed` 尝试使用故障发生时的进给速度，以 speed 为上限。默认 `False`。
 - `speed` 诊断的 E 轴进给速度，单位 mm/s，范围为 [0.5, 6]。默认 `3.0`。
-- `timeout` 诊断证据时限，单位 s，范围为 `0 < 值 ≤ 180`。超时使证据失效。默认 `60.0`。
+- `timeout` 诊断证据时限，单位 s，范围为 `0 < 值 ≤ 180`。启动时要求此值大于 `extrusion_distance / speed + 1`。启用 `match_speed` 后若实际诊断速度较低，挤出前会按实际速度重新检查。超时使证据失效。默认 `60.0`。
 - `healthy_windows` 诊断通过所需的可信健康窗口数，至少为 1。默认 `3`。
 
 ### 诊断后的自动恢复

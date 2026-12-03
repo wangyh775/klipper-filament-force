@@ -113,6 +113,23 @@ def test_diagnostic_section_requires_positive_extrusion_distance(base):
         load_config(cast("ConfigWrapper", Config(base)))
 
 
+@pytest.mark.parametrize("distance,timeout,message", [
+    (1.0, 60.0, "distance insufficient"),
+    (24.0, 8.0, "timeout shorter than nominal move budget"),
+])
+def test_diagnostic_section_rejects_an_impossible_move(base, distance, timeout, message):
+    base["filament_force_diagnostic"] = {"extrusion_distance": distance, "timeout": timeout}
+    with pytest.raises(ValueError, match=message):
+        load_config(cast("ConfigWrapper", Config(base)))
+
+
+def test_diagnostic_startup_uses_fastest_possible_speed_with_matching(base):
+    base["filament_force_diagnostic"] = {"extrusion_distance": 24.0, "timeout": 15.0,
+                                        "speed": 3.0, "match_speed": True}
+    monitor = load_config(cast("ConfigWrapper", Config(base)))
+    assert monitor.diagnostic_enabled and monitor.diagnostic_match_speed
+
+
 def test_force_error_correction_requires_a_finite_measured_slope(base):
     base["filament_force_z_adjust"] = {"z_adjust_force_slope_g_per_mm": float("inf")}
     with pytest.raises(ValueError, match="z_adjust_force_slope_g_per_mm"):

@@ -97,6 +97,8 @@ The Klippy package owns local sensing, detection, protection and recovery. The M
 
 Use compatible Klipper/Kalico and a calibrated load cell. Start with base monitoring for the first print.
 
+Check that the active printer configuration includes `[virtual_sdcard]` for file printing and `[pause_resume]` for the default fault actions. Keep your existing sections and macros if they already provide these functions.
+
 ### 1. Install the extra
 
 Run on the Klippy host as its service user:
@@ -148,7 +150,9 @@ FILAMENT_FORCE_TARE CONFIRM=1
 
 ### 4. Supervise a healthy print
 
-Have the slicer report one-based layer numbers. Learning begins at layer 2 by default. During an uneventful print, run `FILAMENT_FORCE_QUERY` again and check arming, speed-bin counts and model state. Use `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0` to inspect detailed windows.
+Start a short test from an uploaded file. While supervising it, send `PAUSE` and confirm that the job pauses. Send `RESUME` and confirm that the printer returns to the saved position and continues.
+
+Have the slicer report one-based layer numbers. Learning begins at layer 2 by default. During the test print, run `FILAMENT_FORCE_QUERY` again and check arming, speed-bin counts and model state. Use `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0` to inspect detailed windows.
 
 After resolving a plugin-owned fault, use `FILAMENT_FORCE_RESUME`. Use native `RESUME` for normal pauses. The [user guide](docs/USER_GUIDE.md) covers online Z correction, free-air diagnosis and toolchange integration.
 

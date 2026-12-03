@@ -368,6 +368,12 @@ class FilamentForce:
             "runout_max_level_g", 80.0, minval=0.0
         )
         self.confirm_windows: int = config.getint("confirm_windows", 3, minval=1)
+        if self.diagnostic_enabled:
+            # With speed matching, the configured speed is the fastest possible attempt.
+            try:
+                diagnostic_controller.validate_diagnostic_move(self, self.diagnostic_speed)
+            except ValueError as exc:
+                raise config.error(f"[filament_force_diagnostic]: {exc}") from exc
         self.confirm_max_gap_s: float = config.getfloat("confirm_max_gap_s", 30.0, above=0.0)
         self.recover_windows: int = config.getint("recover_windows", 2, minval=1)
         self.history_n: int = config.getint("history_n", 16, minval=5)

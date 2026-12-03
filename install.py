@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 # Package directory -> klippy/extras/filament_force
 PACKAGE_NAME = "filament_force"
@@ -136,11 +137,17 @@ def copy_example_cfg(src: Path, dest: Path) -> bool:
         return False
     contents = src.read_bytes()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with dest.open("xb") as new_config:
-            new_config.write(contents)
-    except FileExistsError:
-        return False
+    with TemporaryDirectory(prefix=".filament-force-", dir=dest.parent) as directory:
+        staged = Path(directory) / dest.name
+        staged.write_bytes(contents)
+        # Publish the complete file only if the destination is still free.
+        try:
+            if os.name == "nt":
+                staged.rename(dest)  # Windows rename refuses an existing target.
+            else:
+                os.link(staged, dest)
+        except FileExistsError:
+            return False
     return True
 
 

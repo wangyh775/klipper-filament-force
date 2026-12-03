@@ -678,7 +678,7 @@ def test_continuous_diagnosis_without_qualified_distance_submits_no_motion(
     gcmd.get_int.side_effect = lambda name, default=0, **kwargs: (
         1 if name == "CLEARANCE" else default)
     gcmd.error.side_effect = lambda message: RuntimeError(message)
-    with pytest.raises(RuntimeError, match="qualified positive diagnostic_max_extrusion"):
+    with pytest.raises(RuntimeError, match="extrusion_distance.*finite and positive"):
         monitor.cmd_FILAMENT_FORCE_DIAGNOSE(gcmd)
     gcode.run_script_from_command.assert_not_called()
     cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()

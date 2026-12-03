@@ -70,7 +70,7 @@ Learning defaults to layer 2. Layer reporting is also used by early-layer correc
 
 ## Supervise a healthy print and inspect the model
 
-Use a normal material and representative E feed rates. During the print, inspect:
+Start a short test from an uploaded file with a normal material and representative E feed rates. Send `PAUSE` while supervising the print, confirm the job pauses, then send `RESUME` and check that it continues from the saved position. During the print, inspect:
 
 ```gcode
 FILAMENT_FORCE_QUERY
