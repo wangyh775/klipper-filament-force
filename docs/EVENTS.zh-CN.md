@@ -6,22 +6,11 @@ Filament Force 是独立 Klippy Extra。本地检测、暂停、恢复及事件�
 
 ## 可选 Moonraker 原生通知
 
-```bash
-cd ~/klipper-filament-force
-./install.sh ~/klipper --moonraker-dir ~/moonraker
-```
-
-路径按实际 Klipper/Kalico、Moonraker 源码目录替换。安装器将独立组件软链接到 moonraker/components，不修改核心源码、不自动编辑配置。空闲时在 moonraker.conf 加入下列配置并重启 Moonraker。不需要该组件时可省略安装选项及配置节。
-
-```ini
-[filament_force_events]
-```
-
-```bash
-sudo systemctl restart moonraker
-```
+先按[安装手册](INSTALL.zh-CN.md#可选-moonraker-通知组件)启用可选组件。
 
 连接标准 /websocket 端点（通常 7125 端口），按服务端策略认证，监听下列 JSON-RPC 通知。独立通知无需客户端额外注册或订阅。组件使用 Moonraker register_notification 注册，并在内部订阅对象状态，保留原始负载。
+
+![事件队列、重播及消费端去重](media/zh-CN/event-delivery.svg)
 
 | Klippy | Moonraker | 含义 |
 |---|---|---|
@@ -135,7 +124,7 @@ curl -s 'http://127.0.0.1:7125/printer/objects/query?filament_force=event_manife
 
 需要在目标打印机验证 Klipper/Moonraker API 集成及实际广播延迟。自动测试模拟 Moonraker 组件 API，不涉及实机运动。
 
-暂停恢复事件含 pause_id、pause_owner、pause_reason、pause_incident_id、pause_phase、pause_requested、pause_acknowledged、resume_acknowledged、resume_mode、print_state；原生 PAUSE/RESUME 状态保持不变，详见 [独立暂停恢复](RECOVERY.zh-CN.md)。
+暂停恢复事件含 pause_id、pause_owner、pause_reason、pause_incident_id、pause_phase、pause_requested、pause_acknowledged、resume_acknowledged、resume_mode、print_state；原生 PAUSE/RESUME 状态保持不变，详见 [独立暂停恢复](DIAGNOSTIC.zh-CN.md)。
 
 
 ![故障前受力轨迹示意，非实测](media/zh-CN/11-trace.svg)

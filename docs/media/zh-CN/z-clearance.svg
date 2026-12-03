@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 465" role="img" aria-labelledby="title desc">
+<title id="title">在线补偿的三个 Z 量</title>
+<desc id="desc">触发高度、单次抬升和累计插件偏移分别计量。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="465" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">在线补偿的三个 Z 量</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="28" y="76" width="344" height="324" rx="7" fill="#f7fafc" stroke="#c4d2df" stroke-width="1.6"/>
+<text x="45" y="103" font-size="19" fill="#182435" text-anchor="start" font-weight="700">喷嘴与打印表面（示意）</text>
+<path d="M72 336V127" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="54" y="128" font-size="18" fill="#182435" text-anchor="start">Z</text>
+<path d="M89 150H347" fill="none" stroke="#995b08" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<text x="102" y="143" font-size="16" fill="#995b08" text-anchor="start">触发高度上限</text>
+<rect x="183" y="213" width="72" height="40" rx="2" fill="#c6dfef" stroke="#185c92" stroke-width="1.6"/>
+<path d="M183 253H255L229 283H209Z" fill="#c6dfef" stroke="#185c92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M183 191H255L229 221H209Z" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<path d="M271 280V225" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="284" y="254" font-size="17" fill="#15803d" text-anchor="start">ΔZ</text>
+<path d="M98 283H203" fill="none" stroke="#185c92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<text x="100" y="305" font-size="16" fill="#182435" text-anchor="start">补偿前 Z</text>
+<rect x="100" y="336" width="250" height="17" rx="2" fill="#e4e9ee" stroke="#c4d2df" stroke-width="1.6"/>
+<text x="116" y="377" font-size="17" fill="#182435" text-anchor="start">打印表面</text>
+<rect x="388" y="76" width="344" height="98" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="402" y="102" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">G-code Z 上限</text>
+<text x="402" y="124" font-size="17" fill="#475569" text-anchor="start">对照触发时 Z。0.60 mm 是示例。</text>
+<rect x="388" y="189" width="344" height="98" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="402" y="215" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">单次抬升</text>
+<text x="402" y="237" font-size="17" fill="#475569" text-anchor="start">本次动作施加的偏移。示例 0.05 mm。</text>
+<rect x="388" y="302" width="344" height="98" rx="7" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="402" y="328" font-size="20" fill="#15803d" text-anchor="start" font-weight="700">累计插件偏移</text>
+<text x="402" y="350" font-size="17" fill="#475569" text-anchor="start">记录各次加量，受单任务上限约束。示例</text>
+<text x="402" y="370" font-size="17" fill="#475569" text-anchor="start">0.15 mm。</text>
+<text x="29" y="430" font-size="16" fill="#475569" text-anchor="start">距离为示意。启用前确认正向补偿增大喷嘴间隙。</text>
+</g>
+</svg>

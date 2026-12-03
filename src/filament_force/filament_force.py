@@ -51,8 +51,7 @@ from .events import EventJournal, event_manifest
 from .protection import SampleHealth
 from .tare import TareCapture
 from . import tare_controller
-from .section_config import (SectionConfig, diagnostic_overrides, primary_statistical,
-                             validate_shared_diagnostic)
+from .section_config import SectionConfig, primary_statistical
 from .continuous_diagnostic import ContinuousEvidence
 from .strategies import (AbsoluteForceConfig, ConfiguredWindowStrategy, RUNTIME_STRATEGIES,
                          make_absolute, make_speed_bin_source, make_statistical)
@@ -222,15 +221,14 @@ class FilamentForce:
         self._incident_state.recoverable = value
 
     def __init__(self, config: ConfigWrapper) -> None:
-        scoped = SectionConfig(config)
-        self._force_limit_location = scoped.location("oh_shit_force")
-        diagnostic_stats, diagnostic_dwell = diagnostic_overrides(config)
-        config = cast("ConfigWrapper", scoped)
+        sections = SectionConfig(config)
+        z_adjust = sections.z_adjust
+        diagnostic = sections.diagnostic
         self.printer: Printer = config.get_printer()
         self.reactor: SelectReactor = self.printer.get_reactor()
         self.gcode: GCodeDispatch = self.printer.lookup_object("gcode")
         self.actions = MonitorActions(
-            config,
+            sections.gcode,
             template_keys={
                 MonitorTemplate.RUNOUT: "runout_gcode",
                 MonitorTemplate.JAM: "jam_gcode",
@@ -241,41 +239,56 @@ class FilamentForce:
 
         self._pause_context = PauseContext()
 
-        self.z_adjust_first_layers = config.getint("z_adjust_first_layers", 1, minval=1)
+        self.z_adjust_first_layers = z_adjust.getint("z_adjust_first_layers", 1, minval=1)
         self.learn_from_layer = config.getint("learn_from_layer", 2, minval=1)
         self.statistical_strategy = config.getchoice(
             "statistical_strategy", {name: name for name in RUNTIME_STRATEGIES.windows},
             "statistical_force")
-        self.z_adjust_statistical_strategy = config.getchoice(
+        self.z_adjust_statistical_strategy = z_adjust.getchoice(
             "z_adjust_statistical_strategy", {name: name for name in Z_STRATEGIES}, "force_error")
-        self.z_adjust_force_slope_g_per_mm = config.getfloat(
+        self.z_adjust_force_slope_g_per_mm = z_adjust.getfloat(
             "z_adjust_force_slope_g_per_mm", None, above=0.0)
+        slope = self.z_adjust_force_slope_g_per_mm
+        if ((slope is not None and not math.isfinite(slope))
+                or (sections.z_enabled and self.z_adjust_statistical_strategy == "force_error"
+                    and slope is None)):
+            raise config.error("filament_force: configure a finite measured "
+                               "z_adjust_force_slope_g_per_mm for force_error")
         self._layers = LayerTimeline()
         self._queued_trip: QueuedTrip | None = None
         self._online_z: PendingCorrection | None = None
         self._online_z_after: float | None = None
         self._online_z_healthy: int | None = None
+        max_height = z_adjust.getfloat("first_layer_z_max_height", None, above=0.0)
+        if max_height is not None and not math.isfinite(max_height):
+            raise config.error("filament_force: first_layer_z_max_height must be finite")
         self.first_layer = FirstLayerZControl(
-            enabled=config.getboolean("first_layer_z_enabled", False),
-            step_mm=config.getfloat("first_layer_z_step", 0.05, above=0.0, maxval=0.05),
-            max_adjustments=config.getint("first_layer_z_max_adjustments", 3, minval=1, maxval=10),
-            cooldown_s=config.getfloat("first_layer_z_cooldown_s", 10.0, minval=0.0),
-            max_height_mm=config.getfloat("first_layer_z_max_height", float("inf"), above=0.0),
-            max_force_g=config.getfloat("first_layer_z_max_force", 2000.0, above=0.0),
+            enabled=sections.z_enabled,
+            step_mm=z_adjust.getfloat("first_layer_z_step", 0.05, above=0.0, maxval=0.05),
+            max_adjustments=z_adjust.getint("first_layer_z_max_adjustments", 3, minval=1, maxval=10),
+            cooldown_s=z_adjust.getfloat("first_layer_z_cooldown_s", 10.0, minval=0.0),
+            max_height_mm=max_height,
         )
-        self.diagnostic_enabled = config.getboolean("diagnostic_enabled", False)
-        self.diagnostic_auto = config.getboolean("diagnostic_auto", False)
-        self.diagnostic_match_speed = config.getboolean("diagnostic_match_speed", False)
-        self.auto_resume_enabled = config.getboolean("auto_resume_enabled", False)
-        self.auto_resume_max_attempts = config.getint("auto_resume_max_attempts", 2, minval=1, maxval=5)
-        self.auto_resume_job_max_attempts = config.getint("auto_resume_job_max_attempts", 10, minval=1, maxval=100)
-        self.auto_resume_verify_windows = config.getint("auto_resume_verify_windows", 3, minval=1)
-        self.recovery_verify_timeout = config.getfloat("recovery_verify_timeout", 60.0, above=0.0)
-        self.first_layer_verify_windows = config.getint("first_layer_verify_windows", 2, minval=1)
-        self.first_layer_min_improvement = config.getfloat("first_layer_min_improvement", 0.15, above=0.0, maxval=1.0)
-        self.first_layer_z_max_total = config.getfloat("first_layer_z_max_total", 0.15, above=0.0, maxval=0.2)
+        self.diagnostic_enabled = sections.diagnostic_enabled
+        self.diagnostic_auto = diagnostic.getboolean("auto", False)
+        self.diagnostic_match_speed = diagnostic.getboolean("match_speed", False)
+        self.auto_resume_enabled = diagnostic.getboolean("auto_resume_enabled", False)
+        self.manual_recovery_layers = diagnostic.getint("manual_recovery_layers", 1, minval=1)
+        if (self.first_layer.enabled and self.auto_resume_enabled
+                and self.manual_recovery_layers < self.z_adjust_first_layers):
+            raise config.error("filament_force: manual_recovery_layers must cover "
+                               "z_adjust_first_layers when both features are enabled")
+        self.auto_resume_max_attempts = diagnostic.getint(
+            "auto_resume_max_attempts", 2, minval=1, maxval=5)
+        self.auto_resume_job_max_attempts = diagnostic.getint(
+            "auto_resume_job_max_attempts", 10, minval=1, maxval=100)
+        self.auto_resume_verify_windows = diagnostic.getint(
+            "auto_resume_verify_windows", 3, minval=1)
+        self.recovery_verify_timeout = diagnostic.getfloat("recovery_verify_timeout", 60.0, above=0.0)
+        self.first_layer_z_max_total = z_adjust.getfloat(
+            "first_layer_z_max_total", 0.15, above=0.0, maxval=0.2)
         self._recovery = Recovery()
-        self.auto_resume_reset_s = config.getfloat("auto_resume_reset_s", 60.0, above=0.0)
+        self.auto_resume_reset_s = diagnostic.getfloat("auto_resume_reset_s", 60.0, above=0.0)
         self.event_enabled = config.getboolean("event_enabled", True)
         self._event_journal = EventJournal(
             config.getfloat("event_window_s", 30.0, minval=1.0, maxval=60.0),
@@ -290,21 +303,16 @@ class FilamentForce:
         self._live_e_at: float | None = None
         self._z_ownership = ZOwnership.load(config.get(
             "z_ownership_file", "~/printer_data/config/filament_force_z_ownership.json"))
-        self.diagnostic_limit = config.getfloat("diagnostic_force_limit", 0.0, minval=0.0)
-        self.diagnostic_low = config.getfloat("diagnostic_force_min", 0.0, minval=0.0)
-        self.diagnostic_high = config.getfloat("diagnostic_force_max", 0.0, minval=0.0)
-        self.diagnostic_speed = config.getfloat("diagnostic_speed", 3.0, minval=0.5, maxval=6.0)
-        self.diagnostic_pulse = config.getfloat("diagnostic_pulse_mm", 0.5, minval=0.5, maxval=3.0)
-        self.diagnostic_count = config.getint("diagnostic_pulses", 3, minval=2, maxval=3)
-        self.diagnostic_baseline_span = config.getfloat("diagnostic_baseline_span", 30.0, above=0.0)
-        self.diagnostic_max_sample_gap_s = config.getfloat("diagnostic_max_sample_gap_s", 0.05, above=0.0)
-        # diagnostic_pulse_mm is a minimum length; actual pulses also cover
-        # at least 0.5s at the selected speed (maximum 3 mm).
-        self.diagnostic_healthy_windows = config.getint("diagnostic_healthy_windows", 3, minval=1)
-        self.diagnostic_max_extrusion = config.getfloat("diagnostic_max_extrusion", 0.0, minval=0.0, maxval=100.0)
-        self.diagnostic_timeout = config.getfloat("diagnostic_timeout", 60.0, above=0.0, maxval=180.0)
-        # Accept old draft CFG keys without claiming native G1 cancellation.
-        config.getfloat("diagnostic_max_pending_mm", 0.5, above=0.0, maxval=1.0)
+        self.diagnostic_speed = diagnostic.getfloat("speed", 3.0, minval=0.5, maxval=6.0)
+        self.diagnostic_max_sample_gap_s = diagnostic.getfloat(
+            "diagnostic_max_sample_gap_s", 0.05, above=0.0)
+        self.diagnostic_healthy_windows = diagnostic.getint("healthy_windows", 3, minval=1)
+        distance = diagnostic.getfloat("extrusion_distance", 0.0, minval=0.0, maxval=100.0)
+        if self.diagnostic_enabled and (not math.isfinite(distance) or distance <= 0.0):
+            raise config.error("filament_force: [filament_force_diagnostic] requires a "
+                               "qualified positive extrusion_distance")
+        self.diagnostic_max_extrusion = distance
+        self.diagnostic_timeout = diagnostic.getfloat("timeout", 60.0, above=0.0, maxval=180.0)
         self._continuous_diag: ContinuousEvidence | None = None
         self._diag = FreeAirDiagnostic()
         self._diag_attempted = False
@@ -322,7 +330,6 @@ class FilamentForce:
         self.rolling_window: float = config.getfloat("rolling_window", 0.05, above=0.0)
         self.baseline_time: float = config.getfloat("baseline_time", 0.15, above=0.0)
         self.baseline_max_span_g = config.getfloat("baseline_max_span_g", 100.0, above=0.0)
-        config.getfloat("baseline_timeout_s", 3.0, above=0.0)  # legacy CFG
         self.sensor_timeout_s = config.getfloat("sensor_timeout_s", 2.0, above=0.0)
         self.sample_max_age_s = config.getfloat("sample_max_age_s", 1.0, above=0.0)
         self.window_max_sample_gap_s = config.getfloat("window_max_sample_gap_s", 0.05, above=0.0)
@@ -331,8 +338,6 @@ class FilamentForce:
         self._window_quality = "unknown"
         self._invalid_windows = 0
         self._sample_health = SampleHealth()
-        # Both legacy mode names use the qualified tare command.
-        self.tare_mode = config.getchoice("tare_mode", {"auto": "auto", "manual": "manual"}, "auto")
         self.tare_duration = config.getfloat("tare_duration", 1.0, above=0.0, maxval=5.0)
         self.tare_reference_g: float | None = config.getfloat("tare_reference_g", None)
         self.tare_reference_tolerance_g = config.getfloat(
@@ -350,7 +355,8 @@ class FilamentForce:
         self._protection_fault = ""
         self._diagnostic_stop_queued = False
         self._diagnostic_stop_generation: int | None = None
-        self.diagnostic_shutdown_on_limit = config.getboolean("diagnostic_shutdown_on_limit", False)
+        self.diagnostic_shutdown_on_limit = diagnostic.getboolean(
+            "diagnostic_shutdown_on_limit", False)
         self._resume_capture: FreeAirDiagnostic | None = None
         self.min_delta_g: float = config.getfloat("min_delta_g", 15.0, above=0.0)
         self.high_sigma: float = config.getfloat("high_sigma", 4.0, above=0.0)
@@ -362,13 +368,18 @@ class FilamentForce:
             "runout_max_level_g", 80.0, minval=0.0
         )
         self.confirm_windows: int = config.getint("confirm_windows", 3, minval=1)
+        if self.diagnostic_enabled:
+            # With speed matching, the configured speed is the fastest possible attempt.
+            try:
+                diagnostic_controller.validate_diagnostic_move(self, self.diagnostic_speed)
+            except ValueError as exc:
+                raise config.error(f"[filament_force_diagnostic]: {exc}") from exc
         self.confirm_max_gap_s: float = config.getfloat("confirm_max_gap_s", 30.0, above=0.0)
         self.recover_windows: int = config.getint("recover_windows", 2, minval=1)
         self.history_n: int = config.getint("history_n", 16, minval=5)
         self.min_learn_windows: int = config.getint("min_learn_windows", 5, minval=2)
         self.oh_shit_force: float = config.getfloat("oh_shit_force", 4000.0, above=0.0)
         self.jam_dwell_s: float = config.getfloat("jam_dwell_s", 0.15, above=0.0)
-        validate_shared_diagnostic(self, config, diagnostic_stats, diagnostic_dwell)
         self.poll_interval: float = (
             config.getint("poll_interval_ms", 250, minval=50, maxval=2000) / 1000.0
         )
@@ -1327,8 +1338,7 @@ class FilamentForce:
         self.oh_shit_force = suggested
         configfile = self.printer.lookup_object("configfile", None)
         if configfile is not None:
-            section, option = getattr(self, "_force_limit_location", ("filament_force", "oh_shit_force"))
-            configfile.set(section, option, f"{suggested:.1f}")
+            configfile.set("filament_force", "oh_shit_force", f"{suggested:.1f}")
         self._cal.outcome = (
             f"filament_force: jam threshold {suggested:.0f}g "
             f"(peak {peak:.0f}g). SAVE_CONFIG to keep it."

@@ -17,7 +17,8 @@ def validate_extrusion(distance: float, speed: float, timeout: float,
     """Reject unqualified or insufficient native moves before submitting G1."""
     if not all(isfinite(x) and x > 0 for x in
                (distance, speed, timeout, minimum_distance)):
-        raise ValueError("configure a qualified positive diagnostic_max_extrusion")
+        raise ValueError("diagnostic extrusion_distance, speed, timeout and required distance "
+                         "must be finite and positive")
     if distance < minimum_distance:
         raise ValueError("diagnostic distance insufficient for confirmation windows")
     # Nominal duration is a lower bound; allow time for setup and sample delivery.

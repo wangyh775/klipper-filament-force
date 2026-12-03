@@ -658,7 +658,6 @@ def test_continuous_diagnosis_without_qualified_distance_submits_no_motion(
     monitor._diag_trip_source = "hard"
     monitor._force_ref = 300.
     monitor._force_ref_locked = True
-    monitor.diagnostic_limit = 0.
     monitor.oh_shit_force = 4000.
     monitor.diagnostic_max_extrusion = 0.
     monitor.diagnostic_speed = 3.
@@ -679,7 +678,7 @@ def test_continuous_diagnosis_without_qualified_distance_submits_no_motion(
     gcmd.get_int.side_effect = lambda name, default=0, **kwargs: (
         1 if name == "CLEARANCE" else default)
     gcmd.error.side_effect = lambda message: RuntimeError(message)
-    with pytest.raises(RuntimeError, match="qualified positive diagnostic_max_extrusion"):
+    with pytest.raises(RuntimeError, match="extrusion_distance.*finite and positive"):
         monitor.cmd_FILAMENT_FORCE_DIAGNOSE(gcmd)
     gcode.run_script_from_command.assert_not_called()
     cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()
@@ -699,7 +698,7 @@ def test_manual_resume_available_after_auto_verification_timeout(
     monitor._diag = FreeAirDiagnostic()
     monitor._force_ref = -2000.
     monitor._force_ref_locked = True
-    monitor.tare_mode = "auto"
+    monitor.tare_reference_g = -2000.
     monitor.last_msg = "jam"
     monitor._sample_health = SampleHealth(last_host=10.)
     monitor.sensor_timeout_s = 1.
@@ -738,7 +737,6 @@ def test_diagnostic_command_uses_final_tail_before_recovery(
     monitor._diag_trip_source = "hard"
     monitor.diagnostic_enabled = True
     monitor.diagnostic_match_speed = False
-    monitor.diagnostic_limit = 0.
     monitor.diagnostic_speed = monitor._incident_speed = 2.
     monitor.diagnostic_max_extrusion = 24.
     monitor.diagnostic_timeout = 60.

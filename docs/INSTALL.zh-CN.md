@@ -1,39 +1,51 @@
-# 安装与升级
+# 安装
 
 简体中文 | [English](INSTALL.md) · [首页](../README.zh-CN.md)
 
-> 依据 #6/#7 整合后的 v0.2；配图为示意。自动诊断、恢复、Z 补偿均须显式启用，尚未完成实机验收。
+![插件链接、示例复制及 include 路径](media/zh-CN/installation-paths.svg)
 
-## 安装与升级
+## 安装插件
 
-需要兼容 Klipper/Kalico 源码与已标定的 `[load_cell_probe]` 或 `[load_cell]`。使用 Klippy 所在系统用户，打印结束后操作。
+使用 Klippy 服务账号、兼容的 Klipper/Kalico 源码，以及已标定的 `[load_cell_probe]` 或 `[load_cell]`。打印结束后再安装。
+
+确认生效的配置中有 `[virtual_sdcard]`，用于文件打印与提供打印状态，以及 `[pause_resume]`，用于默认故障暂停与恢复。添加前先检查本机已有的 include。
 
 ```sh
 cd ~
 git clone https://github.com/wangyh775/klipper-filament-force.git
 cd klipper-filament-force
 ./install.sh ~/klipper
+# 自定义打印机配置目录
+./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-若源码在 ~/kalico，替换参数。脚本将 src/filament_force 符号链接至 klippy/extras/filament_force，删除旧文件 shim、清理缓存；交互时询问复制缺失配置及重启，已有 CFG 不覆盖。安装前检查旧 shim。无需 MCU 编译或独立服务。在 printer.cfg 加入：
+如果源码位于 `~/kalico` 或其他路径，传入实际目录。安装器会链接插件、清除旧 shim 和字节码，并将 `filament_force.cfg` 自动复制到 `~/printer_data/config`，也可用 `--config-dir` 指定目录。非交互执行也会复制，目标文件已存在时保留原文件。
+
+复制的是全功能示例，已启用在线 Z 补偿、自动浮空诊断和自动恢复。按[配置手册](CONFIGURATION.zh-CN.md)填写实测参数并验证后再加载。只开基础监控时，省略 Z 补偿和诊断两个可选段。配置就绪后，在生效的 `printer.cfg` 加入下列 include，再在空闲时重启。
 
 ```ini
 [include filament_force.cfg]
 ```
 
-升级先备份 CFG/模型 JSON，git pull --ff-only 后重跑相同安装命令；手工合入新增项。重启后 FILAMENT_FORCE_QUERY。Moonraker 更新管理（仅默认固件目录与服务名）：
+## 检查插件是否已加载
 
-```ini
-[update_manager filament_force]
-type: git_repo
-path: ~/klipper-filament-force
-origin: https://github.com/wangyh775/klipper-filament-force.git
-primary_branch: main
-managed_services: klipper
-is_system_service: False
-post_update_script: install.sh
+在空闲状态重启 Klipper 后，控制台运行 `FILAMENT_FORCE_QUERY`。确认查询可用且传感器就绪，再按[用户手册](USER_GUIDE.zh-CN.md)完成首次去皮与试打。
+
+## 可选 Moonraker 通知组件
+
+```bash
+cd ~/klipper-filament-force
+./install.sh ~/klipper --moonraker-dir ~/moonraker
 ```
 
-回滚时停止打印，禁用 include、恢复旧 CFG/模型备份，或切回已验证提交重跑安装器并重启。不要混用不兼容模型。
+路径按实际 Klipper/Kalico、Moonraker 源码目录替换。安装器将独立组件软链接到 moonraker/components，不修改核心源码、不自动编辑配置。空闲时在 moonraker.conf 加入下列配置并重启 Moonraker。
 
-可选独立 Moonraker 通知需要单独安装组件并配置 [filament_force_events]，详见 [events](EVENTS.zh-CN.md).
+```ini
+[filament_force_events]
+```
+
+```bash
+sudo systemctl restart moonraker
+```
+
+订阅和投递约定见[事件协议](EVENTS.zh-CN.md)。

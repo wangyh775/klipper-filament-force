@@ -16,16 +16,16 @@
 
 <table>
   <tr>
-    <td width="50%" valign="top"><p><img src="docs/media/icons/model.svg" width="26" height="26" alt=""> <strong><a href="docs/FORCE_MODEL.zh-CN.md">自适应挤出力模型</a></strong></p><p>速度分组、滚动学习与模型持久化</p></td>
+    <td width="50%" valign="top"><p><img src="docs/media/icons/model.svg" width="26" height="26" alt=""> <strong><a href="docs/JAM_DETECTION.zh-CN.md#速度分组学习与模型保存">自适应挤出力模型</a></strong></p><p>速度分组、滚动学习与模型持久化</p></td>
     <td width="50%" valign="top"><p><img src="docs/media/icons/jam.svg" width="26" height="26" alt=""> <strong><a href="docs/JAM_DETECTION.zh-CN.md">双策略堵头检测</a></strong></p><p>绝对力超限与自适应统计 HIGH</p></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><p><img src="docs/media/icons/runout.svg" width="26" height="26" alt=""> <strong><a href="docs/RUNOUT_DETECTION.zh-CN.md">断料检测</a></strong></p><p>全局低力识别与主动耗材存在检查</p></td>
+    <td width="50%" valign="top"><p><img src="docs/media/icons/runout.svg" width="26" height="26" alt=""> <strong><a href="docs/JAM_DETECTION.zh-CN.md#统计-low">断料检测</a></strong></p><p>全局低力识别与主动耗材存在检查</p></td>
     <td width="50%" valign="top"><p><img src="docs/media/icons/diagnosis.svg" width="26" height="26" alt=""> <strong><a href="docs/DIAGNOSTIC.zh-CN.md">浮空二次诊断</a></strong></p><p>判断高阻力是否在浮空挤出时仍存在</p></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><p><img src="docs/media/icons/recovery.svg" width="26" height="26" alt=""> <strong><a href="docs/RECOVERY.zh-CN.md">故障恢复</a></strong></p><p>独立暂停/恢复、有限重试与前 N 层在线 Z 补偿</p></td>
-    <td width="50%" valign="top"><p><img src="docs/media/icons/protection.svg" width="26" height="26" alt=""> <strong><a href="docs/PROTECTION.zh-CN.md">独立安全保护</a></strong></p><p>采样健康、看门狗与坐标事务保护</p></td>
+    <td width="50%" valign="top"><p><img src="docs/media/icons/recovery.svg" width="26" height="26" alt=""> <strong><a href="docs/Z_ADJUSTMENT.zh-CN.md">首层自动补偿</a></strong></p><p>打印前 N 层有限抬 Z、复检与偏移账本</p></td>
+    <td width="50%" valign="top"><p><img src="docs/media/icons/protection.svg" width="26" height="26" alt=""> <strong><a href="docs/JAM_DETECTION.zh-CN.md#独立保护">独立安全保护</a></strong></p><p>采样健康、看门狗与坐标事务保护</p></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><p><img src="docs/media/icons/events.svg" width="26" height="26" alt=""> <strong><a href="docs/EVENTS.zh-CN.md">原生事件接口</a></strong></p><p>Moonraker 事件目录、可选转发与故障受力轨迹</p></td>
@@ -37,7 +37,7 @@
 
 ![01 系统总体架构图：输入、检测、故障处理与外部接口](docs/media/zh-CN/01-system.svg)
 
-绝对力与统计检测路径汇入统一故障生命周期；事件转发独立于本地保护。 详见 [系统架构](docs/ARCHITECTURE.zh-CN.md)。
+绝对力与统计检测进入统一故障流程。前 N 层可先尝试在线补偿，后续故障暂停可按条件进行浮空诊断。事件转发独立于本地保护。 详见 [系统架构](docs/ARCHITECTURE.zh-CN.md)。
 
 ## 项目结构
 
@@ -84,20 +84,24 @@ Klippy 核心包负责本地采集、检测、保护与恢复；Moonraker 组件
 
 <table>
   <tr>
-    <td width="50%" valign="top"><p><strong>安装与使用</strong></p><ul><li><a href="docs/INSTALL.zh-CN.md">安装与升级</a></li><li><a href="docs/CONFIGURATION.zh-CN.md">配置参数手册</a></li><li><a href="docs/USER_GUIDE.zh-CN.md">用户操作与命令</a></li><li><a href="docs/TROUBLESHOOTING.zh-CN.md">故障排查</a></li></ul></td>
-    <td width="50%" valign="top"><p><strong>检测算法</strong></p><ul><li><a href="docs/FORCE_MODEL.zh-CN.md">挤出力模型与学习</a></li><li><a href="docs/JAM_DETECTION.zh-CN.md">首次堵头检测</a></li><li><a href="docs/RUNOUT_DETECTION.zh-CN.md">断料检测</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>安装与使用</strong></p><ul><li><a href="docs/INSTALL.zh-CN.md">安装</a></li><li><a href="docs/CONFIGURATION.zh-CN.md">配置参考手册</a></li><li><a href="docs/USER_GUIDE.zh-CN.md">用户手册</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>系统与检测</strong></p><ul><li><a href="docs/ARCHITECTURE.zh-CN.md">系统架构</a></li><li><a href="docs/JAM_DETECTION.zh-CN.md">基础检测与首次堵头</a></li></ul></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><p><strong>诊断与恢复</strong></p><ul><li><a href="docs/DIAGNOSTIC.zh-CN.md">浮空二次诊断</a></li><li><a href="docs/RECOVERY.zh-CN.md">故障恢复与前 N 层在线补偿</a></li><li><a href="docs/PROTECTION.zh-CN.md">独立安全保护</a></li></ul></td>
-    <td width="50%" valign="top"><p><strong>开发与集成</strong></p><ul><li><a href="docs/ARCHITECTURE.zh-CN.md">系统架构</a></li><li><a href="docs/EVENTS.zh-CN.md">事件协议与外部接口</a></li><li><a href="docs/TESTING.zh-CN.md">测试与实机验收</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>补偿与诊断</strong></p><ul><li><a href="docs/Z_ADJUSTMENT.zh-CN.md">首层自动补偿</a></li><li><a href="docs/DIAGNOSTIC.zh-CN.md">二次浮空诊断</a></li></ul></td>
+    <td width="50%" valign="top"><p><strong>集成与归档</strong></p><ul><li><a href="docs/EVENTS.zh-CN.md">事件协议</a></li><li><a href="CHANGELOG.md">版本与旧配置归档</a></li></ul></td>
   </tr>
 </table>
 
 ## 快速开始
 
-需要兼容的 Klipper/Kalico 源码及已标定的 `[load_cell_probe]` 或 `[load_cell]`。安装前停止打印并备份机器配置、模型及 Z 事务账本。
+需要兼容的 Klipper/Kalico 和已标定的称重传感器。首次启用按下面顺序从基础监控开始。
 
-**1. 安装插件**
+确认生效的配置中有 `[virtual_sdcard]`，用于从上传的文件打印并向插件提供打印状态。默认故障动作还需要 `[pause_resume]` 提供暂停与恢复。已通过其他配置文件加载这些段时，沿用本机配置和宏。
+
+### 1. 安装插件
+
+在 Klippy 主机上的服务账号下运行：
 
 ```bash
 cd ~
@@ -106,55 +110,54 @@ cd klipper-filament-force
 ./install.sh ~/klipper
 ```
 
-如果固件源码位于其他目录，请替换路径。详见 [安装与升级](docs/INSTALL.zh-CN.md)。
+如果源码在 `~/kalico`，把最后一行的路径换成它。安装器默认把示例复制到 `~/printer_data/config/filament_force.cfg`，保留已有文件。配置目录不同可传 `--config-dir`。
 
-**2. 配置**
+### 2. 加载基础配置
 
-安装器在交互模式下可以询问是否将 `filament_force.cfg` 复制到 `~/printer_data/config/`。如果没有选择复制，或安装过程为非交互模式，请手动复制示例文件（若打印机使用其他配置目录，请替换路径）：
+新安装时，可以先将复制来的全功能示例改为下面的基础配置。已有机器配置按实际情况合并，确保主段只定义一次。`sensor` 应与已标定的称重对象一致。
 
-```bash
-mkdir -p ~/printer_data/config
-cp -n ./filament_force.cfg ~/printer_data/config/filament_force.cfg
+```ini
+# filament_force.cfg
+[filament_force]
+sensor: load_cell_probe
+extruder: extruder
+continuous_detection: True
+# tare_reference_g: <下一步测得的有符号力值>
 ```
 
-`cp -n` 不会覆盖已有文件。检查复制后的 `filament_force.cfg`，尤其是 `sensor` 对象及机器相关参数。如果现有配置已经包含 `[filament_force]`，应合并所需参数，不要重复定义配置段。在实际使用的 `printer.cfg` 中加入：
+在实际使用的 `printer.cfg` 中加入：
 
 ```ini
 [include filament_force.cfg]
 ```
 
-先在目标打印温度、喷嘴浮空且挤出机构卸载时执行 `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1`，把有符号读数填入 `tare_reference_g`。在 `PRINT_START` 完成最后一次接触式探测并移至浮空位置后、首次正向挤出前，调用 `FILAMENT_FORCE_TARE CONFIRM=1`。每次打印重新采样。见[热态去皮](docs/CONFIGURATION.zh-CN.md#热态去皮)。
+空闲时重启 Klipper，打开控制台执行 `FILAMENT_FORCE_QUERY`，检查传感器就绪。待机时 `armed=no` 是正常状态。
 
-示例配置文件还提供两个可选的弱定义执行钩子。某个宏段不定义或保持注释，就使用该动作的原生默认实现。只有需要将模块的故障暂停/恢复适配到机器专用宏时，才需要定义：
+### 3. 测去皮并接入打印启动
 
-```ini
-[gcode_macro FILAMENT_FORCE_PAUSE_ACTION]
-gcode:
-    PAUSE
-
-[gcode_macro FILAMENT_FORCE_RESUME_ACTION]
-gcode:
-    RESUME {("VELOCITY=" ~ params.VELOCITY) if "VELOCITY" in params else ""}
-```
-
-- `FILAMENT_FORCE_PAUSE_ACTION` 是模块请求故障暂停时调用的底层执行动作。示例委托给原生 `PAUSE`；模块随后会检查打印机是否确实进入暂停状态，确认后才记录暂停所有权。宏可读取传入的 `REASON`，用于按故障类型分支或记录日志。
-- `FILAMENT_FORCE_RESUME_ACTION` 是模块故障恢复路径调用的底层执行动作。它接收 `MODE`、`REASON` 和可选的 `VELOCITY`；示例仅在传入速度时转发该参数，然后调用原生 `RESUME`。
-- 保留 `FILAMENT_FORCE_PAUSE` 和 `FILAMENT_FORCE_RESUME` 作为模块生命周期入口。不要在对应的 `*_ACTION` 钩子中递归调用生命周期命令；尤其是 `FILAMENT_FORCE_RESUME_ACTION` 应调用真正的底层恢复路径，而不是再次调用 `FILAMENT_FORCE_RESUME`。
-- 如果没有定义 `FILAMENT_FORCE_RESUME_ACTION`，默认恢复动作会优先执行已配置的 `resume_gcode` 模板，否则调用原生 `RESUME`。一旦定义自定义 `FILAMENT_FORCE_RESUME_ACTION`，它就替代默认实现，`resume_gcode` 不会再被自动执行；如果仍需要机器专用的恢复宏，应在自定义动作中显式调用。
-
-两个钩子彼此独立：可以只自定义暂停、只自定义恢复、同时自定义，或都不定义。完成机器专用运动路径和安全条件验证前，保持二次诊断、自动恢复及前 N 层在线 Z 补偿关闭。
-
-**3. 检查运行状态**
+热端稳定在目标打印温度，喷嘴浮空且挤出机构卸载，运动停止后，在控制台执行：
 
 ```gcode
-FILAMENT_FORCE_QUERY
-FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
+FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1
 ```
 
-先进行监督健康打印，核实标定、基准、安全力阈值及模型学习状态。自动诊断、恢复、前 N 层在线 Z 补偿默认关闭，完成实机验收后再启用。模块故障排除后使用 FILAMENT_FORCE_RESUME，普通暂停使用原生 RESUME。
+把命令返回的**有符号值**填入 `tare_reference_g`。保存配置后重启 Klipper。在现有 `PRINT_START` 中，最后一次接触探测完成、喷嘴移动到已确认的浮空位置后，首次正向挤出之前插入：
+
+```gcode
+M400
+FILAMENT_FORCE_TARE CONFIRM=1
+```
+
+### 4. 试打一件并查看结果
+
+上传一个短测试件并从文件启动打印。现场在控制台执行 `PAUSE`，确认任务进入暂停，再执行 `RESUME`，确认机器返回保存的位置并继续打印。
+
+切片器应上报从 1 开始的层号，默认从第 2 层接纳学习窗口。在试打中执行 `FILAMENT_FORCE_QUERY`，检查布防、速度组窗口数及模型状态。需要看详细窗口时用 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0`。
+
+遇到插件故障暂停时先排除送料或采样问题，再用 `FILAMENT_FORCE_RESUME`。普通暂停使用 `RESUME`。需要配置首层补偿、浮空诊断或换刀时，按[用户手册](docs/USER_GUIDE.zh-CN.md)的场景步骤继续设置。
 
 ---
 
 <p align="center">
-  <a href="LICENSE">许可证</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/wangyh775/klipper-filament-force/issues">Issues</a> · <a href="docs/media/README.md">SVG 源图</a>
+  <a href="LICENSE">许可证</a> · <a href="CHANGELOG.md">版本归档</a> · <a href="https://github.com/wangyh775/klipper-filament-force/issues">Issues</a>
 </p>

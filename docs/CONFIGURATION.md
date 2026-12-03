@@ -1,205 +1,458 @@
-# Configuration reference
+# filament_force reference manual
 
-[简体中文](CONFIGURATION.zh-CN.md) | English
+[简体中文](CONFIGURATION.zh-CN.md) | English · [Home](../README.md)
 
-The two primary jam algorithms and distinct time-filter, E-window, model-history and confirmation structures are detailed in [First-stage jam detection algorithms and configuration](JAM_DETECTION.md).
+Find a complete INI block for each stage, followed by option definitions. The same page defines the G-code macros and control commands.
 
-For the v0.2 framework integrated via PR #6/#7. Values below are source defaults, not universal safe settings. Options belong to `[filament_force]`; merge only needed settings into the existing machine CFG. `g` denotes calibrated gram-force equivalent readings, not newtons. E speed is filament feed speed. Do not overwrite the machine CFG or duplicate SAVE_CONFIG keys.
+- [Base detection](#filament_force)
+- [Online Z correction](#filament_force_z_adjust)
+- [Free-air diagnosis and resume](#filament_force_diagnostic)
+- [Inline actions](#filament_force_gcode)
+- [G-code macros](#g-code-macros)
+- [Command reference](#command-reference)
 
-## Connection and signal
+The [full-feature example](../filament_force.cfg) enables both optional sections, automatic diagnosis and resume. Values labeled as measured are machine-specific. Force uses calibrated gram-force equivalents (gf), and E distance and speed describe filament feed.
 
-| Option | Default | Units / constraint | Meaning | Runtime SET |
-|---|---|---|---|---|
-| `sensor` | `load_cell_probe` | object | Calibrated load-cell object; verify firmware streaming interface. | — |
-| `extruder` | `extruder` | object | Extruder object used for commanded E position and heater. | — |
-| `continuous_detection` | `True` | bool | Initial enable state; idle is not armed. | ENABLE |
-| `detection_length` | `7.0` | mm; >0 | Forward filament travel per evaluation window, not XY distance. | ✓ |
-| `min_e_speed` | `0.5` | mm/s; >0 | Minimum forward E speed to score. | ✓ |
-| `rolling_window` | `0.05` | s; >0 | Moving mean force interval. | — |
-| `poll_interval_ms` | `250` | ms; 50–2000 | Host polling of E position. | — |
-| `idle_reset_s` | `0.3` | s; >0 | Idle gap clearing partial window. | ✓ |
-| `min_learn_s` | `1.5` | s; ≥0 | Minimum duration for first window after idle; short beads skip both scoring and learning. | ✓ |
-| `baseline_time` | `0.15` | s; >0 | Legacy option retained for config and model migration. Hot tare uses tare_duration. | — |
-| `baseline_max_span_g` | `100.0` | g; >0 | Maximum baseline sample range. | — |
-| `tare_duration` | `1.0` | s; >0, ≤5 | Hot tare capture duration. | — |
-| `tare_reference_g` | unset | gf; signed | Measured hot unloaded reference, required to lock tare. | — |
-| `tare_reference_tolerance_g` | `100.0` | gf; >0 | Maximum offset from the unloaded reference. | — |
-| `baseline_timeout_s` | `3.0` | s; >0 | Legacy option. Positive print G-code is rejected before queuing if tare is missing. | — |
-| `sensor_timeout_s` | `2.0` | s; >0 | Stale stream watchdog; protection pause/escalation. | — |
-| `sample_max_age_s` | `1.0` | s; >0 | Maximum accepted sample age relative to estimated MCU print time. | — |
-| `window_max_sample_gap_s` | `0.05` | s; >0 | Max intersample gap; also breaks hard-force dwell evidence. | — |
-| `window_min_samples` | `5` | count; ≥2 | Minimum samples in a qualified window. | — |
+## [filament_force]
 
-## Statistics and interlock
-
-| Option | Default | Units / constraint | Meaning | Runtime SET |
-|---|---|---|---|---|
-| `speed_bins` | `1.0, 2.0, 4.0, 7.0` | mm/s; strictly increasing >0 | Interior E-speed boundaries; five bins by default. | ✓ |
-| `history_n` | `16` | count; ≥5 | Rolling sample capacity per bin/global reference; must be at least min_learn_windows for maturity. | ✓ |
-| `min_learn_windows` | `5` | count; ≥2 | Samples needed for reference maturity; not layer count. | ✓ |
-| `min_delta_g` | `15.0` | g; >0 | Absolute standard-deviation floor and minimum mean for LOW. | ✓ |
-| `high_sigma` | `4.0` | ratio; >0 | Multiplier for upper statistical band. | ✓ |
-| `sigma_jam` | `True` | bool | Enable statistical HIGH trip; hard threshold remains independent. | ✓ |
-| `drop_ratio` | `0.35` | ratio; 0–1 | Relative LOW threshold cap. | ✓ |
-| `runout_max_level_g` | `80.0` | g; ≥0 | Absolute LOW threshold cap. | ✓ |
-| `confirm_windows` | `3` | count; ≥1 | Consecutive eligible abnormal windows before trip. | ✓ |
-| `recover_windows` | `2` | count; ≥1 | Consecutive healthy windows clearing suspect flag. | ✓ |
-| `confirm_max_gap_s` | `30.0` | s; >0 | Expire confirmation evidence across long gaps or reversed time. | — |
-| `oh_shit_force` | `4000.0` | g; >0 | Absolute force limit; validate safe value on hardware; avoid duplicate SAVE_CONFIG key. | ✓ |
-| `jam_dwell_s` | `0.15` | s; >0 | Continuous qualified hard-force exceedance duration. | — |
-
-## Model storage and logs
-
-| Option | Default | Units / constraint | Meaning | Runtime SET |
-|---|---|---|---|---|
-| `model_persistence` | `True` | bool | Persist healthy statistical windows. | — |
-| `model_file` | `~/printer_data/config/filament_force_model.json` | path | Base filename; non-default profile adds hash. | — |
-| `model_profile` | `default` | string | Change on sensor mount, calibration, material or process changes; separate file. | — |
-| `model_save_interval` | `60.0` | s; >0 | Periodic checkpoint; learning maturity and job-end also save. | — |
-| `debug_log` | `False` | bool | Detailed structured window/skip/validation logs to klippy.log only. | ✓ |
-| `quiet` | `False` | bool | Suppress routine console notices, not safety trips/save failures. | ✓ |
-
-## Free-air diagnosis
-
-| Legacy flat option | Default | Meaning |
-|---|---|---|
-| diagnostic_enabled | False | Allow supervised diagnosis |
-| diagnostic_auto | False | Automatic diagnosis after explicit safe clearance |
-| diagnostic_match_speed | False | Match incident speed up to configured speed |
-| diagnostic_speed | 3.0 | E-axis filament mm/s, 0.5–6 |
-| diagnostic_max_extrusion | 0 | Single native G1 distance, mm, 0–100; zero refuses motion |
-| diagnostic_timeout | 60 | Evidence deadline, s; not a motion cancellation timer |
-| diagnostic_healthy_windows | 3 | Consecutive trusted healthy windows |
-
-Old pulse/min/max/baseline-span and max-pending options are accepted for migration
-but do not select continuous diagnostic scoring. diagnostic_max_sample_gap_s
-and diagnostic_shutdown_on_limit (default False) apply to legacy stationary
-pre-resume capture. A single native G1 is not cancellable by ordinary PAUSE.
-Only configure a hardware-qualified distance, sufficient for the selected
-confirmation windows; do not enable unattended diagnosis before validation.
-
-## Optional modular CFG
+The base section is sufficient for detection. Set the measured tare before printing and qualify the absolute-force limit on your machine.
 
 ```ini
 [filament_force]
+# Calibrated load-cell object; verify firmware streaming interface.
 sensor: load_cell_probe
+# Extruder object used for commanded E position and heater.
+extruder: extruder
+# Initial enable state; idle is not armed.
+continuous_detection: True
 
-[filament_force_signal]
-# tare_reference_g: <measured signed grams-force>
+# Measured hot unloaded reference, required to lock tare.
+# tare_reference_g: <measured signed gf>
+# Hot tare capture duration.
 tare_duration: 1.0
-rolling_window: 0.05
-detection_length: 7.0
+# Maximum offset from the unloaded reference.
+tare_reference_tolerance_g: 100.0
+# Maximum baseline sample range.
+baseline_max_span_g: 100.0
+# Force-calibration dwell input and model fingerprint.
+baseline_time: 0.15
 
-[filament_force_strategy absolute_force]
-force_limit: 4000.0
-dwell_s: 0.15
-
-[filament_force_strategy statistical_force]
+# Absolute force limit; validate safe value on hardware; avoid duplicate SAVE_CONFIG key.
+# oh_shit_force: 4000.0
+# Continuous qualified hard-force exceedance duration.
+jam_dwell_s: 0.15
+# Enable statistical HIGH trip; hard threshold remains independent.
+sigma_jam: True
+# Statistical scoring strategy.
 statistical_strategy: statistical_force
+# Multiplier for upper statistical band.
 high_sigma: 4.0
+# Absolute standard-deviation floor and minimum mean for LOW.
+min_delta_g: 15.0
+# Consecutive eligible abnormal windows before trip.
 confirm_windows: 3
+# Expire confirmation evidence across long gaps or reversed time.
+confirm_max_gap_s: 30.0
+# Consecutive healthy windows clearing suspect flag.
+recover_windows: 2
 
-[filament_force_model speed_bin]
+# Forward filament travel per evaluation window, not XY distance.
+detection_length: 7.0
+# Moving mean force interval.
+rolling_window: 0.05
+# Minimum forward E speed to score.
+min_e_speed: 0.5
+# Host polling of E position.
+poll_interval_ms: 250
+# Idle gap clearing partial window.
+idle_reset_s: 0.3
+# Minimum duration for first window after idle; short beads skip both scoring and learning.
+min_learn_s: 1.5
+# Minimum samples in a qualified window.
+window_min_samples: 5
+# Max intersample gap; also breaks hard-force dwell evidence.
+window_max_sample_gap_s: 0.05
+# Maximum accepted sample age relative to estimated MCU print time.
+sample_max_age_s: 1.0
+# Stale stream watchdog; protection pause/escalation.
+sensor_timeout_s: 2.0
+
+# Interior E-speed boundaries; five bins by default.
+speed_bins: 1.0, 2.0, 4.0, 7.0
+# Rolling sample capacity per bin/global reference; must be at least min_learn_windows for maturity.
 history_n: 16
+# Samples needed for reference maturity; not layer count.
 min_learn_windows: 5
+# First layer accepted for model learning.
 learn_from_layer: 2
-persistence: True
+# Persist healthy statistical windows.
+model_persistence: True
+# Base filename; non-default profile adds hash.
+model_file: ~/printer_data/config/filament_force_model.json
+# Change on sensor mount, calibration, material or process changes; separate file.
+model_profile: default
+# Periodic checkpoint; learning maturity and job-end also save.
+model_save_interval: 60.0
 
-[filament_force_diagnostic]
-enabled: False
-auto: False
-match_speed: True
-speed: 3.0
-extrusion_distance: 0
-timeout: 60.0
-healthy_windows: 3
+# Relative LOW threshold cap.
+drop_ratio: 0.35
+# Absolute LOW threshold cap.
+runout_max_level_g: 80.0
+# Active presence-test retract distance.
+probe_retract_mm: 3.0
+# Extra prime distance after retract.
+probe_extra_prime_mm: 0.2
+# Minimum force excursion for presence test.
+probe_spike_g: 50.0
+# E speed for presence test; converted to G-code F in mm/min.
+probe_feedrate: 30.0
 
-[filament_force_recovery]
-auto_resume_enabled: False
-first_layer_z_enabled: False
-z_adjust_first_layers: 1
-first_layer_z_step: 0.05
-first_layer_z_max_total: 0.15
-z_adjust_statistical_strategy: force_error
+# Detailed structured window/skip/validation logs to klippy.log only.
+debug_log: False
+# Suppress routine console notices, not safety trips/save failures.
+quiet: False
+# Enable native Klippy events and status journal.
+event_enabled: True
+# Pre-event force trace retention duration.
+event_window_s: 30.0
+# Maximum returned force envelope points.
+event_max_points: 512
+# Separate coordinate ledger; never discard unresolved ownership.
+z_ownership_file: ~/printer_data/config/filament_force_z_ownership.json
 ```
 
-Move options out of the flat section when using a scoped section. Free-air diagnosis shares the printing detector's force limit, dwell, statistical strategy and confirmation settings. The defaults need three valid 7 mm windows, or at least 21 mm of usable filament travel. An old diagnostic strategy setting is accepted when it matches the primary detector. A legacy zero force limit inherits the primary limit.
+### Device and startup
 
-`learn_from_layer` defaults to 2 and includes layer 2. Unknown-layer or mixed-layer windows can still score against the existing model. Those windows cannot train it.
+- `sensor` Calibrated load-cell object; verify firmware streaming interface. Default `load_cell_probe`. Units and limits: object.
+- `extruder` Extruder object used for commanded E position and heater. Default `extruder`. Units and limits: object.
+- `continuous_detection` Initial enable state; idle is not armed. Default `True`. Units and limits: bool.
 
 ### Hot tare
 
-1. At printing temperature, with the stationary nozzle clear and the extruder confirmed unloaded,
-   run `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1`. Record the signed force it reports.
-2. Set `tare_reference_g` to that measurement. In `PRINT_START`, call
-   `FILAMENT_FORCE_TARE CONFIRM=1` after the final contact probe and a move to
-   verified clearance, before the first positive print extrusion.
-3. Pause, diagnosis and recovery preserve the valid job tare. Tool changes or
-   empty parks require a new qualification. Legacy `tare_mode: auto` and `manual`
-   both use the same command and checks. Models with a matching legacy fingerprint
-   remain pending until live print windows validate their references.
+- `tare_reference_g` Measured hot unloaded reference, required to lock tare. Default unset. Units and limits: gf; signed.
+- `tare_duration` Hot tare capture duration. Default `1.0`. Units and limits: s; >0, ≤5.
+- `tare_reference_tolerance_g` Maximum offset from the unloaded reference. Default `100.0`. Units and limits: gf; >0.
+- `baseline_max_span_g` Maximum baseline sample range. Default `100.0`. Units and limits: g; >0.
+- `baseline_time` Force-calibration dwell input and model fingerprint. Default `0.15`. Units and limits: s; >0.
 
-## Recovery and first layer
+At printing temperature with the unloaded nozzle clear and motion settled, run `FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1` and record the signed force. At each print start, capture and lock tare after the final contact probe and before positive E. See the [user guide](USER_GUIDE.md).
 
-| Option | Default | Units / constraint | Meaning | Runtime SET |
-|---|---|---|---|---|
-| `auto_resume_enabled` | `False` | bool | Opt-in automatic resume; require validated hardware and hooks. | — |
-| `auto_resume_max_attempts` | `2` | count; 1–5 | Consecutive ordinary automatic retry budget. | — |
-| `auto_resume_job_max_attempts` | `10` | count; 1–100 | Total automatic attempts per job. | — |
-| `auto_resume_reset_s` | `60.0` | s; >0 | Sustained healthy observed printing to reset consecutive budget. | — |
-| `auto_resume_verify_windows` | `3` | count; ≥1 | Healthy windows required for ordinary recovery. | — |
-| `recovery_verify_timeout` | `60.0` | s; >0 | Verification deadline. | — |
-| `first_layer_z_enabled` | `False` | bool | Enable online Z correction in the first N layers. | — |
-| `first_layer_z_step` | `0.05` | mm; >0 and ≤0.05 | Positive fixed correction step. | — |
-| `first_layer_z_max_adjustments` | `3` | count; 1–10 | Maximum adjustment count. | — |
-| `first_layer_z_max_total` | `0.15` | mm; >0 and ≤0.2 | Cumulative compensation budget. | — |
-| `first_layer_z_cooldown_s` | `10.0` | s; ≥0 | Minimum time between corrections. | — |
-| `first_layer_z_max_height` | unset | mm; >0 | Optional additional G-code Z ceiling. | — |
-| `z_adjust_first_layers` | `1` | layers; ≥1 | Number of eligible layers starting at layer 1. | — |
-| `z_adjust_statistical_strategy` | `force_error` | `force_error` / `fixed` | Selects statistical-HIGH response. Absolute force always uses the fixed step. | — |
-| `z_adjust_force_slope_g_per_mm` | unset | g/mm; >0 | Measured force-to-gap slope for force-error correction. | — |
-| `z_ownership_file` | `~/printer_data/config/filament_force_z_ownership.json` | path | Separate coordinate ledger; never discard unresolved ownership. | — |
+### First jam detection
 
-## Active spike test and event API
+- `oh_shit_force` Absolute force limit; validate safe value on hardware; avoid duplicate SAVE_CONFIG key. Default `4000.0`. Units and limits: g; >0.
+- `jam_dwell_s` Continuous qualified hard-force exceedance duration. Default `0.15`. Units and limits: s; >0.
+- `sigma_jam` Enable statistical HIGH trip; hard threshold remains independent. Default `True`. Units and limits: bool.
+- `statistical_strategy` Statistical scoring strategy. Default `statistical_force`. Units and limits: detector name.
+- `high_sigma` Multiplier for upper statistical band. Default `4.0`. Units and limits: ratio; >0.
+- `min_delta_g` Absolute standard-deviation floor and minimum mean for LOW. Default `15.0`. Units and limits: g; >0.
+- `confirm_windows` Consecutive eligible abnormal windows before trip. Default `3`. Units and limits: count; ≥1.
+- `confirm_max_gap_s` Expire confirmation evidence across long gaps or reversed time. Default `30.0`. Units and limits: s; >0.
+- `recover_windows` Consecutive healthy windows clearing suspect flag. Default `2`. Units and limits: count; ≥1.
 
-| Option | Default | Units / constraint | Meaning | Runtime SET |
-|---|---|---|---|---|
-| `probe_retract_mm` | `3.0` | mm; >0 | Active presence-test retract distance. | ✓ |
-| `probe_extra_prime_mm` | `0.2` | mm; ≥0 | Extra prime distance after retract. | ✓ |
-| `probe_spike_g` | `50.0` | g; >0 | Minimum force excursion for presence test. | ✓ |
-| `probe_feedrate` | `30.0` | mm/s; >0 | E speed for presence test; converted to G-code F in mm/min. | ✓ |
-| `event_enabled` | `True` | bool | Enable native Klippy events and status journal. | — |
-| `event_window_s` | `30.0` | s; 1–60 | Pre-event force trace retention duration. | — |
-| `event_max_points` | `512` | count; 16–2048 | Maximum returned force envelope points. | — |
-| `runout_gcode` | `(empty)` | G-code | Optional runout template. | — |
-| `jam_gcode` | `(empty)` | G-code | Optional legacy jam template. | — |
-| `recover_gcode` | `(empty)` | G-code | Optional recovery template; validate motion. | — |
-| `resume_gcode` | `(empty)` | G-code | Optional native resume fallback; validate PAUSE_STATE restore. | — |
+Hard-force dwell and statistical HIGH are parallel paths. See [base detection](JAM_DETECTION.md) for windows, thresholds and model eligibility.
 
-## Commissioning and hardware changes
+### Sampling and detection windows
+
+- `detection_length` Forward filament travel per evaluation window, not XY distance. Default `7.0`. Units and limits: mm; >0.
+- `rolling_window` Moving mean force interval. Default `0.05`. Units and limits: s; >0.
+- `min_e_speed` Minimum forward E speed to score. Default `0.5`. Units and limits: mm/s; >0.
+- `poll_interval_ms` Host polling of E position. Default `250`. Units and limits: ms; 50–2000.
+- `idle_reset_s` Idle gap clearing partial window. Default `0.3`. Units and limits: s; >0.
+- `min_learn_s` Minimum duration for first window after idle; short beads skip both scoring and learning. Default `1.5`. Units and limits: s; ≥0.
+- `window_min_samples` Minimum samples in a qualified window. Default `5`. Units and limits: count; ≥2.
+- `window_max_sample_gap_s` Max intersample gap; also breaks hard-force dwell evidence. Default `0.05`. Units and limits: s; >0.
+- `sample_max_age_s` Maximum accepted sample age relative to estimated MCU print time. Default `1.0`. Units and limits: s; >0.
+- `sensor_timeout_s` Stale stream watchdog; protection pause/escalation. Default `2.0`. Units and limits: s; >0.
+
+### Model learning and storage
+
+- `speed_bins` Interior E-speed boundaries; five bins by default. Default `1.0, 2.0, 4.0, 7.0`. Units and limits: mm/s; strictly increasing >0.
+- `history_n` Rolling sample capacity per bin/global reference; must be at least min_learn_windows for maturity. Default `16`. Units and limits: count; ≥5.
+- `min_learn_windows` Samples needed for reference maturity; not layer count. Default `5`. Units and limits: count; ≥2.
+- `learn_from_layer` First layer accepted for model learning. Default `2`. Units and limits: layer; ≥1.
+- `model_persistence` Persist healthy statistical windows. Default `True`. Units and limits: bool.
+- `model_file` Base filename; non-default profile adds hash. Default `~/printer_data/config/filament_force_model.json`. Units and limits: path.
+- `model_profile` Change on sensor mount, calibration, material or process changes; separate file. Default `default`. Units and limits: string.
+- `model_save_interval` Periodic checkpoint; learning maturity and job-end also save. Default `60.0`. Units and limits: s; >0.
+
+Use a separate profile when the material, nozzle, temperature, PA or load-cell installation changes. A restored reference is validated in live printing.
+
+### Runout and active presence check
+
+- `drop_ratio` Relative LOW threshold cap. Default `0.35`. Units and limits: ratio; 0–1.
+- `runout_max_level_g` Absolute LOW threshold cap. Default `80.0`. Units and limits: g; ≥0.
+- `probe_retract_mm` Active presence-test retract distance. Default `3.0`. Units and limits: mm; >0.
+- `probe_extra_prime_mm` Extra prime distance after retract. Default `0.2`. Units and limits: mm; ≥0.
+- `probe_spike_g` Minimum force excursion for presence test. Default `50.0`. Units and limits: g; >0.
+- `probe_feedrate` E speed for presence test; converted to G-code F in mm/min. Default `30.0`. Units and limits: mm/s; >0.
+
+### Logs, events and Z ledger
+
+- `debug_log` Detailed structured window/skip/validation logs to klippy.log only. Default `False`. Units and limits: bool.
+- `quiet` Suppress routine console notices, not safety trips/save failures. Default `False`. Units and limits: bool.
+- `event_enabled` Enable native Klippy events and status journal. Default `True`. Units and limits: bool.
+- `event_window_s` Pre-event force trace retention duration. Default `30.0`. Units and limits: s; 1–60.
+- `event_max_points` Maximum returned force envelope points. Default `512`. Units and limits: count; 16–2048.
+- `z_ownership_file` Separate coordinate ledger; never discard unresolved ownership. Default `~/printer_data/config/filament_force_z_ownership.json`. Units and limits: path.
+
+## [filament_force_z_adjust]
+
+Adding the section enables early-layer online correction. Verify one-based layer reporting and that positive Z correction increases clearance first. The example uses the fixed strategy and a 0.60 mm trigger ceiling.
 
 ```ini
-# Merge into the existing [filament_force] section
-model_persistence: True
-model_profile: PEEK_probe_v2
-debug_log: True
-quiet: False
-diagnostic_enabled: False
-diagnostic_auto: False
-auto_resume_enabled: False
-first_layer_z_enabled: False
+[filament_force_z_adjust]
+# Eligible layers starting at layer 1.
+z_adjust_first_layers: 1
+# Optional extra G-code Z ceiling.
+first_layer_z_max_height: 0.60
+# Positive fixed step.
+first_layer_z_step: 0.05
+# Total compensation budget.
+first_layer_z_max_total: 0.15
+# Maximum corrections per job.
+first_layer_z_max_adjustments: 3
+# Minimum interval between corrections.
+first_layer_z_cooldown_s: 10.0
+# Statistical HIGH step selection. Absolute force uses the fixed step.
+z_adjust_statistical_strategy: fixed
+# Measured force-to-gap slope, required for force_error.
+# z_adjust_force_slope_g_per_mm: <measured slope>
 ```
 
-The profile name is illustrative; non-default profiles use separate hashed files. Query the actual filename with `FILAMENT_FORCE_QUERY`. Revalidate calibration, warm baseline, stream gaps and safe load after hardware changes, then learn fresh. Older fingerprints can be rejected as incompatible. Do not relax protection to hide noise or missing data. Cold-extrusion calibration is an optional high-load experiment, not a first-use requirement.
+- `z_adjust_first_layers` Eligible layers starting at layer 1. Default `1`. Units and limits: layers; ≥1.
+- `first_layer_z_max_height` Optional extra G-code Z ceiling. Default unset. Units and limits: mm; finite, >0.
+- `first_layer_z_step` Positive fixed step. Default `0.05`. Units and limits: mm; >0 and ≤0.05.
+- `first_layer_z_max_total` Total compensation budget. Default `0.15`. Units and limits: mm; >0 and ≤0.2.
+- `first_layer_z_max_adjustments` Maximum corrections per job. Default `3`. Units and limits: count; 1–10.
+- `first_layer_z_cooldown_s` Minimum interval between corrections. Default `10.0`. Units and limits: s; ≥0.
+- `z_adjust_statistical_strategy` Statistical HIGH step selection. Absolute force uses the fixed step. Default `force_error`. Units and limits: `force_error` or `fixed`.
+- `z_adjust_force_slope_g_per_mm` Measured force-to-gap slope, required for `force_error`. Default unset. Units and limits: gf/mm; finite, >0.
+
+### How the limits relate
+
+The trigger ceiling limits current G-code Z. The fixed step describes one adjustment, and the cumulative limit bounds the total owned correction. A force-error strategy requires the measured slope. Verification uses the base detector's healthy window count. See [online Z correction](Z_ADJUSTMENT.md).
+
+## [filament_force_diagnostic]
+
+Adding the section enables diagnosis after an owned fault pause. The example explicitly enables automatic diagnosis and recovery. Verify clearance and the worst-case queued extrusion. The distance must cover `detection_length × max(confirm_windows, healthy_windows)` plus any required allowance. The example's 24 mm illustrates a value, and ordinary PAUSE cannot reliably cancel queued G1 motion.
+
+```ini
+[filament_force_diagnostic]
+# Qualified distance of the single native G1.
+extrusion_distance: 24.0
+# Start diagnosis after verified clearance.
+auto: True
+# Match the fault speed up to the configured speed.
+match_speed: False
+# E-axis feed rate.
+speed: 3.0
+# Maximum evidence duration.
+timeout: 60.0
+# Required healthy diagnosis windows.
+healthy_windows: 3
+
+# Independently opt in to automatic resume after verified diagnosis.
+auto_resume_enabled: True
+# Initial layers that require manual recovery. With both features active, cover at least z_adjust_first_layers.
+manual_recovery_layers: 1
+# Consecutive automatic retry budget.
+auto_resume_max_attempts: 2
+# Total automatic retries per job.
+auto_resume_job_max_attempts: 10
+# Healthy windows for recovery verification.
+auto_resume_verify_windows: 3
+# Healthy duration to reset the consecutive retry budget.
+auto_resume_reset_s: 60.0
+# Recovery verification deadline.
+recovery_verify_timeout: 60.0
+# Inter-sample gap for stationary pre-resume capture.
+diagnostic_max_sample_gap_s: 0.05
+# Permit escalation on limit in stationary pre-resume capture.
+diagnostic_shutdown_on_limit: False
+```
+
+### Free-air diagnosis
+
+- `extrusion_distance` Required, qualified distance of the single native G1, in mm, greater than 0 and at most 100. At startup and before diagnosis, it must cover at least `detection_length × max(confirm_windows, healthy_windows)`. With defaults, this is 21 mm of effective feed.
+- `auto` Start diagnosis after verified clearance. Default `False`. Units and limits: bool.
+- `match_speed` Match the fault speed up to the configured speed. Default `False`. Units and limits: bool.
+- `speed` E-axis feed rate. Default `3.0`. Units and limits: mm/s; 0.5–6.
+- `timeout` Maximum evidence duration in seconds, greater than 0 and at most 180. It must exceed `extrusion_distance / speed + 1` at startup. When `match_speed` picks a lower speed, the same check uses the actual diagnostic speed before the move. Default `60.0`.
+- `healthy_windows` Required healthy diagnosis windows. Default `3`. Units and limits: count; ≥1.
+
+### Automatic recovery after diagnosis
+
+Resume is a separate permission. Qualify the pause and recovery macros before enabling it.
+
+- `auto_resume_enabled` Independently opt in to automatic resume after verified diagnosis. Default `False`. Units and limits: bool.
+- `manual_recovery_layers` Initial layers that require manual recovery. With both features active, cover at least `z_adjust_first_layers`. Default `1`. Units and limits: layers; ≥1.
+- `auto_resume_max_attempts` Consecutive automatic retry budget. Default `2`. Units and limits: count; 1–5.
+- `auto_resume_job_max_attempts` Total automatic retries per job. Default `10`. Units and limits: count; 1–100.
+- `auto_resume_verify_windows` Healthy windows for recovery verification. Default `3`. Units and limits: count; ≥1.
+- `auto_resume_reset_s` Healthy duration to reset the consecutive retry budget. Default `60.0`. Units and limits: s; >0.
+- `recovery_verify_timeout` Recovery verification deadline. Default `60.0`. Units and limits: s; >0.
+- `diagnostic_max_sample_gap_s` Inter-sample gap for stationary pre-resume capture. Default `0.05`. Units and limits: s; >0.
+- `diagnostic_shutdown_on_limit` Permit escalation on limit in stationary pre-resume capture. Default `False`. Units and limits: bool.
+
+## [filament_force_gcode]
+
+Inline actions are optional. The first three receive `TOOL`, `REASON`, `MSG` and `TARGET`. The resume template receives optional `VELOCITY`.
+
+```ini
+[filament_force_gcode]
+# Runout action.
+runout_gcode:
+    {action_respond_info("Filament force: runout on T" ~ params.TOOL)}
+# First jam action.
+jam_gcode:
+    {action_respond_info("Filament force: " ~ params.MSG)}
+# Preparation before a fault resume.
+recover_gcode:
+    {action_respond_info("Filament force: checking recovery for T" ~ params.TOOL)}
+# Default fault resume action. A custom FILAMENT_FORCE_RESUME_ACTION takes precedence.
+resume_gcode:
+    {% if params.VELOCITY %}
+        RESUME VELOCITY={params.VELOCITY}
+    {% else %}
+        RESUME
+    {% endif %}
+```
+
+- `runout_gcode` Runout action. Default: empty.
+- `jam_gcode` First jam action. Default: empty.
+- `recover_gcode` Preparation before a fault resume. Default: empty.
+- `resume_gcode` Default fault resume action. A custom `FILAMENT_FORCE_RESUME_ACTION` takes precedence. Default: empty.
+
+## G-code macros
+
+### Pause and resume actions
+
+Each override has its own native macro section. The plugin supplies defaults when they are omitted.
+
+```ini
+# Perform the underlying fault pause.
+[gcode_macro FILAMENT_FORCE_PAUSE_ACTION]
+gcode:
+    PAUSE
+
+# Call the validated resume action.
+[gcode_macro FILAMENT_FORCE_RESUME_ACTION]
+gcode:
+    {% if 'VELOCITY' in params %}
+        RESUME VELOCITY={params.VELOCITY}
+    {% else %}
+        RESUME
+    {% endif %}
+```
+
+The pause override receives `REASON`. The resume override receives `MODE`, `REASON` and optional `VELOCITY`. Call the underlying pause or resume path. Calling the corresponding `FILAMENT_FORCE_PAUSE` or `FILAMENT_FORCE_RESUME` inside the action would recurse.
+
+### Free-air diagnosis actions
+
+```ini
+# Prepare for diagnosis. This example prompts the operator.
+[gcode_macro FILAMENT_FORCE_JAM_ACTION]
+gcode:
+    {action_respond_info("Filament force: confirm nozzle clearance before diagnosis")}
+
+# Report persistent free-air resistance and keep paused.
+[gcode_macro FILAMENT_FORCE_CONFIRMED_JAM_ACTION]
+gcode:
+    {action_respond_info("Filament force: high resistance confirmed in free air")}
+```
+
+`FILAMENT_FORCE_JAM_ACTION` runs after a confirmed fault pause. It receives `TOOL`, `FORCE_G`, `TARGET`, `FIRST_LAYER`, `SOURCE` and `E_SPEED`. The example reports a message. After verified parking, motion drain with `M400`, and physical clearance, a qualified preparation macro can call `FILAMENT_FORCE_DIAG_READY CLEARANCE=1`.
+
+`FILAMENT_FORCE_CONFIRMED_JAM_ACTION` receives those fields and `DIAG_MEAN_G`, `DIAG_PEAK_G` and `RESULT`. Keep the print paused for inspection.
+
+### Toolchange helpers
+
+```ini
+# Suppress scoring before parking or pickup.
+[gcode_macro FILAMENT_FORCE_SUPPRESS_BEGIN]
+gcode:
+    FILAMENT_FORCE_SUPPRESS ENABLE=1
+
+# Release suppression and handle the former tare.
+[gcode_macro FILAMENT_FORCE_SUPPRESS_END]
+gcode:
+    {% if 'TOOL' in params %}
+        FILAMENT_FORCE_SET_TOOL TOOL={params.TOOL|int}
+        FILAMENT_FORCE_SUPPRESS ENABLE=0
+    {% else %}
+        FILAMENT_FORCE_SUPPRESS ENABLE=0 REVALIDATE=1
+    {% endif %}
+```
+
+Use BEGIN before parking or pickup. After pickup call END with `TOOL=<n>`. After an empty park call END without a tool. Requalify tare for the current tool after changing it or clearing the old reference.
+
+## Command reference
+
+Square brackets indicate optional arguments. Angle brackets mark a value to fill in.
+
+### Inspect, tune and manage history
+
+| Command | Behavior |
+|---|---|
+| `FILAMENT_FORCE_QUERY [TOOL=<n>]` | Report arming, force bands, model persistence and recovery status. Defaults to the active tool. |
+| `FILAMENT_FORCE_SET [OPTION=value ...]` | Change runtime settings until restart. Adjustments are refused while recovery is running. |
+| `FILAMENT_FORCE_RESET [TOOL=<n>]` | Clear the selected tool's history and request persistence. Defaults to the active tool. Resolve any pending fault first, then requalify tare for learning. |
+| `FILAMENT_FORCE_SET_TOOL TOOL=<n>` | Switch the active history, reset the window and invalidate the previous tare. Call after a real tool change. |
 
 ```gcode
-FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 FILAMENT_FORCE_QUERY
+FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 ```
 
-SET changes runtime settings; restart reloads CFG. Structured `filament_force ev=window` logs include raw_g, mean_g, stdev_g, z, kind, learned, streak and skip; skip, model_validate and trip records are also available. Maturity triggers a console notice and checkpoint. Quiet suppresses routine notices, not fault logging. Inspect model_state, pending_validation, model_save, model_save_error, window_quality, invalid_windows and Z ownership. Do not reset an unresolved fault or delete/acknowledge a ledger to bypass coordinate reconciliation.
+| SET group | Arguments |
+|---|---|
+| Monitoring and logs | `ENABLE`, `DEBUG_LOG`, `QUIET` |
+| Detection and windows | `OH_SHIT_FORCE`, `SIGMA_JAM`, `HIGH_SIGMA`, `MIN_DELTA_G`, `CONFIRM_WINDOWS`, `RECOVER_WINDOWS`, `DROP_RATIO`, `RUNOUT_MAX_LEVEL_G`, `DETECTION_LENGTH`, `MIN_E_SPEED`, `IDLE_RESET_S`, `MIN_LEARN_S` |
+| Model | `SPEED_BINS`, `HISTORY_N`, `MIN_LEARN_WINDOWS` |
+| Active presence check | `PROBE_SPIKE_G`, `PROBE_RETRACT_MM`, `PROBE_EXTRA_PRIME_MM`, `PROBE_FEEDRATE` |
 
-See [fault pause/resume](RECOVERY.md), [events](EVENTS.md) and [principles](JAM_DETECTION.md). Automatic recovery requires a validated resume_gcode or custom RESUME_ACTION and all other gates. Lifecycle commands must not recursively invoke their own action hooks.
+`ENABLE` corresponds to the startup setting `continuous_detection`. Use `0` or `1` for boolean arguments. Sampling or history changes can rebuild learned history. Structured logs use `filament_force ev=window`, `skip`, `model_validate` and `trip`.
 
+### Tare and toolchange suppression
 
-Runtime SET column: ✓ means configurable through FILAMENT_FORCE_SET; — requires CFG/restart. Runtime edits of fingerprinted values can make saved models incompatible with unchanged CFG. Sampling/history changes may rebuild histories; do not reset an unresolved fault.
+| Command | Behavior |
+|---|---|
+| `FILAMENT_FORCE_TARE CONFIRM=1 [CHECK=<0/1>]` | At stable printing temperature with the unloaded nozzle clear and motion settled, `CHECK=1` reports the signed reference. Default `CHECK=0` locks the job tare when the configured measured reference qualifies. |
+| `FILAMENT_FORCE_SUPPRESS ENABLE=<0/1> [REVALIDATE=<0/1>]` | Enable or end temporary suppression. `REVALIDATE=1` clears the former tare when suppression ends. |
+
+### Fault pause, diagnosis and recovery
+
+| Command | Behavior |
+|---|---|
+| `FILAMENT_FORCE_PAUSE` | Request a plugin-owned pause during an active print, with reason `manual`. |
+| `FILAMENT_FORCE_DIAG_READY CLEARANCE=1` | Acknowledge clearance during paused preparation after verified parking and motion drain. |
+| `FILAMENT_FORCE_DIAGNOSE CLEARANCE=1 [RECOVER=<0/1>]` | Run one configured free-air extrusion for the paused jam. Default `RECOVER=0` stops at diagnosis. `RECOVER=1` requests resume if enabled and all gates qualify. Internal scheduling uses `GENERATION`. |
+| `FILAMENT_FORCE_RESUME [VELOCITY=<mm/s>]` | Resume a plugin-owned pause after resolving the fault. Forwards optional velocity to the action. |
+| `FILAMENT_FORCE_Z_ACK CONFIRM=1` | At idle after physically reconciling coordinates, clear the acknowledged ledger state. This action applies no offset. |
+
+### Active checks, tests and calibration
+
+These commands drive the extruder, and the runout test heats it. Use qualified conditions and direct supervision.
+
+| Command | Behavior |
+|---|---|
+| `FILAMENT_FORCE_CHECK_SPIKE [SPIKE_G=<gf>] [RETRACT=<mm>] [EXTRA_PRIME=<mm>] [FEEDRATE=<mm/s>]` | Retract and prime to check for filament. Omitted values use the base options. Read `last_probe_spike` and `last_probe_delta_g` from a subsequent macro. |
+| `FILAMENT_FORCE_TEST_RUNOUT RETRACT=<mm> TEMP=<°C> [SPEED=4.0] [RETRACT_SPEED=30.0]` | Supervised heated runout test with a valid hot tare and active monitoring. Speeds are in mm/s. At idle the result is reported to the console. |
+| `FILAMENT_FORCE_CAL_OH_SHIT [MAX_TEMP=50] [EXTRUDE=8] [SPEED=2] [MARGIN=0.5] [APPLY=1]` | Cold-extrusion force calibration. Temperature is °C, distance mm and speed mm/s. `0 < MARGIN ≤ 1`. `APPLY=0` still moves the extruder and only reports the proposal. |
+
+For cold calibration, the proposal is peak force times `MARGIN`. Both values must exceed the existing threshold to be accepted. Use `SAVE_CONFIG` to persist an applied threshold. See the [user guide](USER_GUIDE.md#advanced-calibration-and-false-alarms) for when this optional operation is appropriate.
+
+### Related Klipper commands
+
+| Command | Role |
+|---|---|
+| `SET_PRINT_STATS_INFO CURRENT_LAYER=<n>` | Supplies one-based slicer layers for online correction, learning and recovery. |
+| `M400` | Waits for queued motion, including parking before clearance acknowledgement. |
+| `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | Native normal pause and resume, and the underlying default fault actions. |
+| `SAVE_CONFIG` | Saves accepted configuration changes, including the calibrated force threshold. |
+
+See [Klipper G-code reference](https://www.klipper3d.org/G-Codes.html).
+
+## Migrating older CFGs
+
+See the [legacy configuration map in the version archive](../CHANGELOG.md#migrating-older-cfgs).

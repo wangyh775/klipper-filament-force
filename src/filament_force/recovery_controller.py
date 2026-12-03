@@ -109,8 +109,7 @@ def _qualify_resume_baseline(self: FilamentForce, generation: int) -> float:
     e_start = self._extruder_pos(now)
     start = clock(now)
     capture = FreeAirDiagnostic(max_sample_gap_s=self.diagnostic_max_sample_gap_s)
-    capture.begin(min(self.diagnostic_limit if self.diagnostic_limit > 0 else self.oh_shit_force,
-                      self.oh_shit_force))
+    capture.begin(self.oh_shit_force)
     capture.reference = reference
     capture.capture(start)
     self._resume_capture = capture
@@ -148,7 +147,7 @@ def _resume_after_diagnosis(self: FilamentForce, generation: int) -> None:
     ):
         self.gcode.respond_info("filament_force: auto resume unavailable; remains paused")
         return
-    if self._incident_layer <= getattr(self, "z_adjust_first_layers", 1):
+    if self._incident_layer <= getattr(self, "manual_recovery_layers", 1):
         self._fail_recovery("early-layer fault requires manual recovery after floating diagnosis")
         return
     tool = self.actions.pending_tool
@@ -365,9 +364,9 @@ def cmd_FILAMENT_FORCE_RESUME(self: FilamentForce, gcmd: GCodeCommand) -> None:
     if not self._jam_action_paused() or not self._pause_context.owned:
         raise gcmd.error("filament_force: manual recovery requires an owned acknowledged fault pause")
     # A production job must retain the original valid tare; a fault is not
-    # evidence of an unloaded nozzle. Legacy test adapters lack tare_mode.
+    # evidence of an unloaded nozzle. Legacy test adapters lack tare settings.
     job_reference = None
-    if hasattr(self, "tare_mode"):
+    if hasattr(self, "tare_reference_g"):
         age = self._sample_health.age(self.reactor.monotonic())
         if (not self._force_ref_locked or not math.isfinite(self._force_ref)
                 or tool != self.active_tool or age is None or age >= self.sensor_timeout_s):

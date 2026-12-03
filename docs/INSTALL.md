@@ -1,39 +1,51 @@
 # Installation
 
-English | [简体中文](INSTALL.zh-CN.md) · [Home](../README.md)
+[简体中文](INSTALL.zh-CN.md) | English · [Home](../README.md)
 
-> Reference: integrated v0.2 (#6/#7); diagrams are schematic. Automatic diagnosis, resume and Z compensation are opt-in and have not been qualified on hardware.
+![Plugin link, example copy and include location](media/en/installation-paths.svg)
 
-## Install / upgrade
+## Install the extra
 
-Requires a compatible Klipper/Kalico checkout and calibrated `[load_cell_probe]` or `[load_cell]`. Use the same OS user as Klippy. Stop printing before changes.
+Use the Klippy service account, a compatible Klipper/Kalico checkout and a calibrated `[load_cell_probe]` or `[load_cell]`. Finish the current print before installing.
+
+The active printer configuration needs `[virtual_sdcard]` for file printing and `[pause_resume]` for the default fault pause and resume actions. Check existing includes before adding either section.
 
 ```sh
 cd ~
 git clone https://github.com/wangyh775/klipper-filament-force.git
 cd klipper-filament-force
 ./install.sh ~/klipper
+# Alternate printer configuration directory:
+./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-If actual checkout is ~/kalico, pass that instead. The script symlinks src/filament_force to klippy/extras/filament_force, removes the legacy file shim and stale bytecode, may copy the sample config if absent and asks to restart in a TTY. It will not replace an existing CFG. Inspect any legacy shim before installing. No MCU rebuild or separate service. Add to printer.cfg:
+Pass the actual Klippy checkout, such as `~/kalico`, if it differs. The installer links the extra, removes the legacy shim and stale bytecode, and automatically copies `filament_force.cfg` to `~/printer_data/config` or the directory selected by `--config-dir`. This works without a TTY. An existing destination is preserved.
+
+The copied file is a full-feature example with online Z correction, automatic free-air diagnosis and automatic resume enabled. Review the qualification instructions in [configuration](CONFIGURATION.md) and set machine-specific values before including it. For base monitoring, omit the Z and diagnostic sections. When the configuration is ready, add the following to the active `printer.cfg` and restart while idle.
 
 ```ini
 [include filament_force.cfg]
 ```
 
-For upgrades back up CFG/model JSON, run git pull --ff-only then the same install command; merge new options manually. Restart and run FILAMENT_FORCE_QUERY. Moonraker manager (default firmware path/service only):
+## Verify that the extra loaded
 
-```ini
-[update_manager filament_force]
-type: git_repo
-path: ~/klipper-filament-force
-origin: https://github.com/wangyh775/klipper-filament-force.git
-primary_branch: main
-managed_services: klipper
-is_system_service: False
-post_update_script: install.sh
+Restart Klipper at idle and run `FILAMENT_FORCE_QUERY`. Check that the command responds and the sensor is ready, then follow the [user guide](USER_GUIDE.md) for tare and the first print.
+
+## Optional Moonraker notifications
+
+```bash
+cd ~/klipper-filament-force
+./install.sh ~/klipper --moonraker-dir ~/moonraker
 ```
 
-For rollback stop printing, disable the include, restore the previous CFG and model backup, or check out a known working commit and rerun installer; restart. Do not downgrade with an incompatible model file.
+Use the actual Klipper/Kalico and Moonraker checkout paths. The installer links a standalone component into moonraker/components, without modifying core source or automatically editing configuration. Add the section below to moonraker.conf and restart Moonraker while the printer is idle. If the component is not wanted, omit the option and section.
 
-Optional named Moonraker notifications require separately installing the component and configuring [filament_force_events]; see [events](EVENTS.md).
+```ini
+[filament_force_events]
+```
+
+```bash
+sudo systemctl restart moonraker
+```
+
+See the [event protocol](EVENTS.md) for subscription and delivery behavior.

@@ -121,7 +121,7 @@ def try_online_z(self: FilamentForce, trip: QueuedTrip) -> bool:
         # point and the physical destination in addition to the triggering layer.
         physical_z = float(toolhead.get_position()[2])
         maximum = float(status["axis_maximum"].z)
-        if (not homed or z is None or not isfinite(z) or not 0 <= z <= ctl.max_height_mm + 1e-6
+        if (not homed or not ctl.permits_height(z, tolerance=1e-6)
                 or origin is None or not isfinite(physical_z)
                 or not isfinite(maximum) or physical_z + step > maximum):
             return False
@@ -133,8 +133,7 @@ def try_online_z(self: FilamentForce, trip: QueuedTrip) -> bool:
         end = float(toolhead.get_last_move_time())
         if not isfinite(end) or not owned.matches_expected(self._current_z_origin()):
             raise RuntimeError("online Z command not acknowledged")
-        pending = PendingCorrection(trip, self.active_tool, end,
-                                    now + min(5.0, self.recovery_verify_timeout), step)
+        pending = PendingCorrection(trip, self.active_tool, end, now + 5.0, step)
         self._online_z = pending
         self.reactor.register_callback(lambda _time: _finish_online_z(self, pending))
         return True

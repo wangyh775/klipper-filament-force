@@ -112,9 +112,7 @@ def samples(host: FilamentForce, load_g: float) -> None:
         host._force_client({"data": [[t, load_g]]})
 
 
-@pytest.mark.parametrize("mode", ["auto", "manual"])
-def test_stable_residual_load_cannot_be_used_as_tare(host: FilamentForce, mode: str) -> None:
-    host.tare_mode = mode
+def test_stable_residual_load_cannot_be_used_as_tare(host: FilamentForce) -> None:
     cast(Mock, host.reactor).pause.side_effect = lambda _deadline: samples(host, -500.)
     with pytest.raises(RuntimeError, match="outside the calibrated unloaded tare range"):
         host.cmd_FILAMENT_FORCE_TARE(command())
@@ -123,7 +121,6 @@ def test_stable_residual_load_cannot_be_used_as_tare(host: FilamentForce, mode: 
 
 
 def test_idle_force_stream_cannot_silently_lock_tare(host: FilamentForce) -> None:
-    host.tare_mode = "auto"
     samples(host, -500.)
     assert not host._force_ref_locked
 

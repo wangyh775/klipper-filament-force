@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 502" role="img" aria-labelledby="title desc">
+<title id="title">二次诊断结果分流</title>
+<desc id="desc">诊断判定决定保持暂停或进入恢复资格检查。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="502" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">二次诊断结果分流</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="126" y="74" width="508" height="77" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="140" y="100" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">单段挤出后核对证据</text>
+<text x="140" y="122" font-size="17" fill="#475569" text-anchor="start">关联当前故障和打印参考。</text>
+<path d="M380 151V173H200V194" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M380 173H560V194" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M380 173V310H200V332" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M380 310H560V332" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="28" y="194" width="344" height="104" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="42" y="220" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">复现高阻力</text>
+<text x="42" y="242" font-size="17" fill="#475569" text-anchor="start">确认堵头动作，保持暂停。</text>
+<rect x="388" y="194" width="344" height="104" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="402" y="220" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">低力、混合或证据不足</text>
+<text x="402" y="242" font-size="17" fill="#475569" text-anchor="start">保持暂停，人工排查耗材和采样。</text>
+<rect x="28" y="332" width="344" height="105" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="42" y="358" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">绝对力超限</text>
+<text x="42" y="380" font-size="17" fill="#475569" text-anchor="start">发布限力事件，等待排空并保持暂停。</text>
+<rect x="388" y="332" width="344" height="105" rx="7" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="402" y="358" font-size="20" fill="#15803d" text-anchor="start" font-weight="700">与可信参考兼容</text>
+<text x="402" y="380" font-size="17" fill="#475569" text-anchor="start">进入恢复资格检查，核对层号、动作和预</text>
+<text x="402" y="400" font-size="17" fill="#475569" text-anchor="start">算。</text>
+<text x="29" y="474" font-size="16" fill="#475569" text-anchor="start">受力兼容描述负载与参考的关系，实际出料需要观察。</text>
+</g>
+</svg>

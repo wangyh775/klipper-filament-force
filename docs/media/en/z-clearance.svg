@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 465" role="img" aria-labelledby="title desc">
+<title id="title">Three Z quantities</title>
+<desc id="desc">Trigger height, single lift and the accumulated offset are separate measurements.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#587083"/></marker></defs>
+<rect width="760" height="465" fill="#fff"/>
+<g font-family="Times New Roman, SimSun, Noto Serif CJK SC, serif">
+<text x="26" y="37" font-size="27" fill="#182435" text-anchor="start" font-weight="700">Three Z quantities</text>
+<path d="M26 53H734" fill="none" stroke="#c4d2df" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="28" y="76" width="344" height="324" rx="7" fill="#f7fafc" stroke="#c4d2df" stroke-width="1.6"/>
+<text x="45" y="103" font-size="19" fill="#182435" text-anchor="start" font-weight="700">Nozzle and print surface</text>
+<path d="M72 336V127" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="54" y="128" font-size="18" fill="#182435" text-anchor="start">Z</text>
+<path d="M89 150H347" fill="none" stroke="#995b08" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<text x="102" y="143" font-size="16" fill="#995b08" text-anchor="start">Trigger height ceiling</text>
+<rect x="183" y="213" width="72" height="40" rx="2" fill="#c6dfef" stroke="#185c92" stroke-width="1.6"/>
+<path d="M183 253H255L229 283H209Z" fill="#c6dfef" stroke="#185c92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M183 191H255L229 221H209Z" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<path d="M271 280V225" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="284" y="254" font-size="17" fill="#15803d" text-anchor="start">ΔZ</text>
+<path d="M98 283H203" fill="none" stroke="#185c92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<text x="100" y="305" font-size="16" fill="#182435" text-anchor="start">Z before correction</text>
+<rect x="100" y="336" width="250" height="17" rx="2" fill="#e4e9ee" stroke="#c4d2df" stroke-width="1.6"/>
+<text x="116" y="377" font-size="17" fill="#182435" text-anchor="start">Print surface</text>
+<rect x="388" y="76" width="344" height="98" rx="7" fill="#fff4e1" stroke="#995b08" stroke-width="1.6"/>
+<text x="402" y="102" font-size="20" fill="#995b08" text-anchor="start" font-weight="700">G-code Z ceiling</text>
+<text x="402" y="124" font-size="17" fill="#475569" text-anchor="start">Compare current Z with the</text>
+<text x="402" y="144" font-size="17" fill="#475569" text-anchor="start">ceiling. 0.60 mm is an example.</text>
+<rect x="388" y="189" width="344" height="98" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
+<text x="402" y="215" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">Single lift</text>
+<text x="402" y="237" font-size="17" fill="#475569" text-anchor="start">Offset requested for one move.</text>
+<text x="402" y="257" font-size="17" fill="#475569" text-anchor="start">Example: 0.05 mm.</text>
+<rect x="388" y="302" width="344" height="98" rx="7" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>
+<text x="402" y="328" font-size="20" fill="#15803d" text-anchor="start" font-weight="700">Cumulative owned offset</text>
+<text x="402" y="350" font-size="17" fill="#475569" text-anchor="start">Track all owned steps within the</text>
+<text x="402" y="370" font-size="17" fill="#475569" text-anchor="start">job limit. Example: 0.15 mm.</text>
+<text x="29" y="430" font-size="16" fill="#475569" text-anchor="start">Geometry is schematic. Verify that positive correction increases clearance.</text>
+</g>
+</svg>

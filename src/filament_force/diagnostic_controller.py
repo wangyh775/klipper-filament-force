@@ -23,6 +23,17 @@ if TYPE_CHECKING:
     from klippy.gcode import GCodeCommand
 
 
+def validate_diagnostic_move(self: FilamentForce, speed: float) -> float:
+    # Round down to the G-code precision so the move stays within the qualified distance.
+    distance = self.diagnostic_max_extrusion
+    if math.isfinite(distance):
+        distance = math.floor(distance * 1e6) / 1e6
+    minimum_distance = self.detection_length * max(self.confirm_windows,
+                                                  self.diagnostic_healthy_windows)
+    validate_extrusion(distance, speed, self.diagnostic_timeout, minimum_distance)
+    return distance
+
+
 def _diagnostic_ready(self: FilamentForce, generation: int) -> bool:
     if (
         generation != self._diag_generation
@@ -101,11 +112,8 @@ def cmd_FILAMENT_FORCE_DIAGNOSE(self: FilamentForce, gcmd: GCodeCommand) -> None
                                     incident_speed=self._incident_speed)
     # One finite native E move; the configured distance is the worst-case
     # remaining move after a force trip. Never infer a safe distance.
-    distance = math.floor(self.diagnostic_max_extrusion * 1e6) / 1e6
     try:
-        validate_extrusion(distance, speed, self.diagnostic_timeout,
-                           self.detection_length * max(self.confirm_windows,
-                                                      self.diagnostic_healthy_windows))
+        distance = validate_diagnostic_move(self, speed)
     except ValueError as exc:
         _diagnosis_preflight_failed(self, generation, "diagnostic_distance_unqualified", str(exc))
         raise gcmd.error(str(exc))
