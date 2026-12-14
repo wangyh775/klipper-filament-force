@@ -27,7 +27,7 @@ One bounded native G1 E provides continuous evidence. Distance must cover at lea
 | Absolute force limit | Publish the limit event and retain the pause after the motion drains. |
 | Compatible with a trusted reference | Evaluate resume eligibility. Observe actual flow separately. |
 
-Runout and protection use their own paths. A persistent model mismatch can cause a conservative pause, and a pending reference cannot authorize automatic recovery.
+Runout and protection use their own paths. Model mismatch alone does not start jam diagnosis. A pending reference cannot authorize automatic recovery.
 
 ## Manual and bounded automatic recovery
 
