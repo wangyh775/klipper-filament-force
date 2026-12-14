@@ -150,9 +150,23 @@ FILAMENT_FORCE_TARE CONFIRM=1
 
 ### 4. Supervise a healthy print
 
-Start a short test from an uploaded file. While supervising it, send `PAUSE` and confirm that the job pauses. Send `RESUME` and confirm that the printer returns to the saved position and continues.
+#### Report layer numbers from OrcaSlicer
 
-Have the slicer report one-based layer numbers. Learning begins at layer 2 by default. During the test print, run `FILAMENT_FORCE_QUERY` again and check arming, speed-bin counts and model state. Use `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0` to inspect detailed windows.
+Learning starts at layer 2 by default and needs a reported layer number. In the active printer preset, add this line under **Machine G-code → Layer change G-code** (`layer_change_gcode`). Keep existing layer actions. Skip this step if a macro already reports each layer starting at 1.
+
+```gcode
+SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}
+```
+
+A leading `;` comments out the command. Keep the existing `PRINT_START` call in the start G-code and let that macro tare once per job.
+
+Save the preset and re-slice. When opening an older 3MF project, check that it uses the updated preset. In the exported G-code, verify that the first two layer changes contain `SET_PRINT_STATS_INFO CURRENT_LAYER=1` and `SET_PRINT_STATS_INFO CURRENT_LAYER=2` respectively, once per layer. Other slicers use their own layer variables.
+
+#### Verify a test print
+
+Upload a short, freshly sliced test file and start it. While supervising it, send `PAUSE` and confirm that the job pauses. Send `RESUME` and confirm that the printer returns to the saved position and continues.
+
+During the test print, run `FILAMENT_FORCE_QUERY` again and check arming, speed-bin counts and model state. Use `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0` to inspect detailed windows.
 
 After resolving a plugin-owned fault, use `FILAMENT_FORCE_RESUME`. Use native `RESUME` for normal pauses. The [user guide](docs/USER_GUIDE.md) covers online Z correction, free-air diagnosis and toolchange integration.
 
