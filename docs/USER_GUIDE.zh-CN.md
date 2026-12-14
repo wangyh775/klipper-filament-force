@@ -156,3 +156,16 @@ FILAMENT_FORCE_DIAGNOSE CLEARANCE=1
 ## 高级标定与误判处理
 
 冷挤出标定属于可选的高载荷操作。只有确认挤出机构、耗材和称重传感器可承受且现场监督时使用。先处理真实堵塞或采样异常，再决定是否重学或改变力阈值。见[标定命令与参数](CONFIGURATION.zh-CN.md#主动检查测试和标定)。
+
+<a id="tare-errors"></a>
+
+## 去皮报错排查
+
+| 控制台提示 | 处理方法 |
+|---|---|
+| `configure tare_reference_g from a known unloaded hot CHECK=1` | 插件在采样前发现缺少参考力。按[快速开始第 3 步](../README.zh-CN.md#快速开始)测量并填写参考力。已填写时检查文件是否被引用、行首是否仍有 `#`、保存后是否重启。 |
+| `wait for stable printing temperature` | 两种去皮命令都检查温度。确认目标温度大于 0 °C，热端允许挤出，温差在 ±10 °C 内。关闭加热后即使仍有余温也无法通过。 |
+| `unstable or incomplete tare samples` | 等运动和振动停止，检查称重数据是否连续、采样极差是否超过 `baseline_max_span_g`。 |
+| `force outside the calibrated unloaded tare range` | 检查喷嘴接触、耗材残余压力和传感器安装。确认卸载后再复测参考力，避免把持续受力当作零点。 |
+
+`tare_reference_tolerance_g` 限制本次均值与参考力之间的偏差，`baseline_max_span_g` 限制同一采样窗口内的最大值与最小值之差。稳定的外力也可能通过极差检查，因此两项都要核对。

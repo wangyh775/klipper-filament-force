@@ -156,3 +156,16 @@ An operator can run `FILAMENT_FORCE_CHECK_SPIKE` to retract and prime while moni
 ## Advanced calibration and false alarms
 
 Cold-extrusion force calibration applies substantial load. It is optional and requires qualified hardware and direct supervision. Resolve the fault or sensing problem before resetting the model or changing its threshold. See [calibration commands](CONFIGURATION.md#active-checks-tests-and-calibration).
+
+<a id="tare-errors"></a>
+
+## Tare troubleshooting
+
+| Console message | What to check |
+|---|---|
+| `configure tare_reference_g from a known unloaded hot CHECK=1` | The reference is missing before sampling begins. Follow [Quick start step 3](../README.md#quick-start). Check that the correct file is included, the line is uncommented and Klipper was restarted after saving. |
+| `wait for stable printing temperature` | Both commands require a positive target, permission to extrude and a measured temperature within 10 °C of target. Residual heat with the heater off does not qualify. |
+| `unstable or incomplete tare samples` | Wait for motion and vibration to settle. Check sample continuity and the force span against `baseline_max_span_g`. |
+| `force outside the calibrated unloaded tare range` | Check for nozzle contact, residual filament pressure and mounting changes. Verify the mechanism is unloaded before measuring again to avoid zeroing a sustained load. |
+
+`tare_reference_tolerance_g` limits the difference between the sample mean and the reference. `baseline_max_span_g` limits the peak-to-peak variation within one window. A steady external load can pass the span check, so both checks matter.
