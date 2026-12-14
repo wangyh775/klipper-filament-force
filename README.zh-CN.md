@@ -133,22 +133,38 @@ continuous_detection: True
 
 空闲时重启 Klipper，打开控制台执行 `FILAMENT_FORCE_QUERY`，检查传感器就绪。待机时 `armed=no` 是正常状态。
 
-### 3. 测去皮并接入打印启动
+### 3. 首次打印前标定热态空载参考力（必填）
 
-热端稳定在目标打印温度，喷嘴浮空且挤出机构卸载，运动停止后，在控制台执行：
+**先完成这一步再启动打印。** `sensor=load_cell_probe:ready` 只说明传感器已就绪。示例中的 `tare_reference_g` 默认被注释，缺少它时打印会在去皮处中断。
+
+1. 确认称重传感器已标定。让热端稳定在本次打印温度，保持目标温度大于 0 °C。热端须允许挤出，实测温度与目标温度相差不超过 10 °C。
+2. 确认喷嘴浮空、挤出机构无残余负载且运动已停止。在打印任务外单独执行以下命令。
 
 ```gcode
 FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1
 ```
 
-把命令返回的**有符号值**填入 `tare_reference_g`。保存配置后重启 Klipper。在现有 `PRINT_START` 中，最后一次接触探测完成、喷嘴移动到已确认的浮空位置后，首次正向挤出之前插入：
+3. `CHECK=1` 只显示读数，不写入配置。假设返回 `measured unloaded reference -23.450g (CHECK=1)`，在实际加载的 `filament_force.cfg` 的 `[filament_force]` 段取消该行注释，填入自己的实测值，保留正负号，去掉单位。
+
+```ini
+# 仅演示填写格式，请勿照抄数值
+tare_reference_g: -23.450
+```
+
+4. 保存文件，在空闲时重启 Klipper。更改传感器安装、标定或打印工况后，重新核对参考力。
+
+### 4. 在 PRINT_START 中为每次打印重新去皮
+
+参考力用于检查残余负载。每次打印都会重新采样，验证通过后将本次零点保存在内存中。在现有启动宏中，等热端温度就绪、最后一次接触探测完成且喷嘴已移至浮空位置后，在擦嘴线等首次正向挤出前加入以下两行。
 
 ```gcode
 M400
 FILAMENT_FORCE_TARE CONFIRM=1
 ```
 
-### 4. 试打一件并查看结果
+成功时控制台显示 `software tare locked`。若报错，查看[去皮排查表](docs/USER_GUIDE.zh-CN.md#tare-errors)。
+
+### 5. 试打一件并查看结果
 
 上传一个短测试件并从文件启动打印。现场在控制台执行 `PAUSE`，确认任务进入暂停，再执行 `RESUME`，确认机器返回保存的位置并继续打印。
 

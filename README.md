@@ -133,22 +133,38 @@ Add the include to the active `printer.cfg`:
 
 Restart Klipper while idle and run `FILAMENT_FORCE_QUERY`. Check sensor readiness. The idle printer may show `armed=no`.
 
-### 3. Measure the tare and wire print start
+### 3. Calibrate the hot unloaded reference before the first print (required)
 
-At stable printing temperature with the nozzle safely clear, the extrusion load released and motion settled, run:
+**Complete this step before starting a job.** `sensor=load_cell_probe:ready` only confirms sensor availability. The example leaves `tare_reference_g` commented out. Without it the job stops at tare.
+
+1. Verify the load cell is calibrated. Stabilize the hotend at printing temperature with a positive target. The heater must allow extrusion and the measured temperature must be within 10 °C of the target.
+2. With the nozzle clear, extrusion load released and motion settled, run this command outside a print job.
 
 ```gcode
 FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1
 ```
 
-Enter the **signed** result as `tare_reference_g`, save and restart. In your existing `PRINT_START`, insert the following after the final contact probe and move to verified clearance, before the first positive E move:
+3. `CHECK=1` only reports a reading. For example, if the output contains `measured unloaded reference -23.450g (CHECK=1)`, uncomment the corresponding line under `[filament_force]` in the active `filament_force.cfg`. Use your own signed reading without units.
+
+```ini
+# Format example only. Replace with your measurement.
+tare_reference_g: -23.450
+```
+
+4. Save the file and restart Klipper while idle. Recheck the reference after changes to mounting, calibration or printing conditions.
+
+### 4. Capture a new tare in PRINT_START for every job
+
+The reference checks for residual load. Each job captures a fresh zero and keeps it in memory after validation. Insert these lines in your existing macro once the hotend is stable, the last contact probe is complete and the nozzle has moved clear, before the first positive E move including any purge line.
 
 ```gcode
 M400
 FILAMENT_FORCE_TARE CONFIRM=1
 ```
 
-### 4. Supervise a healthy print
+Look for `software tare locked` in the console. See [tare troubleshooting](docs/USER_GUIDE.md#tare-errors) if it fails.
+
+### 5. Supervise a healthy print
 
 Start a short test from an uploaded file. While supervising it, send `PAUSE` and confirm that the job pauses. Send `RESUME` and confirm that the printer returns to the saved position and continues.
 
