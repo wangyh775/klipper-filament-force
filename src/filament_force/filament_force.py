@@ -975,6 +975,13 @@ class FilamentForce:
             streak = verifying + 1 if healthy else 0
             self._online_z_healthy = None if streak >= self.recover_windows else streak
         if validating and not short_bead:
+            if trip is None and any(
+                self._restored_bins.get((tool_key, index)) == -self.confirm_windows
+                for index in (bin_i, -1)
+            ):
+                self.gcode.respond_info(
+                    f"filament_force: model mismatch tool={tool_key} bin={bin_i} "
+                    f"force={raw_g:.1f}g; learning frozen. Check extrusion and model profile.")
             self._ff_log("model_validate", {
                 "tool": tool_key, "bin": bin_i,
                 "pending": len(self._restored_bins),

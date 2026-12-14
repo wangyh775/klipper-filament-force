@@ -409,7 +409,6 @@ def observe_restored(
         allow_learn=admit_restored_window(allowed=allow_learn, pending_validation=bool(keys)),
         **score_args,
     )
-    mismatch_trip = False
     for key in keys:
         if matches[key] and trip is None and all(matches.values()):
             pending[key] = max(0, pending[key]) + 1
@@ -417,16 +416,10 @@ def observe_restored(
                 del pending[key]
         elif not matches[key]:
             pending[key] = min(0, pending[key]) - 1
-            if pending[key] <= -confirm_windows:
-                mismatch_trip = True
         else:
             pending[key] = 0
-    # Unclassifiable but persistent mismatch is a conservative JAM pause,
-    # not permission to relearn. A real LOW takes its normal runout path.
-    if trip is not None:
-        return trip
-    if mismatch_trip:
-        return AnomalyKind.HIGH
-    return None
+    # Validation is two-sided. A mismatch can even be far below the
+    # reference. Only directional HIGH/LOW confirmation may trip.
+    return trip
 
 

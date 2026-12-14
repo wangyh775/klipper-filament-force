@@ -60,5 +60,16 @@ def test_pinned_baseline_replay(baseline_src: Path, case: str) -> None:
     if isinstance(before,dict) and isinstance(before.get("records"),list):
         assert len(before["records"])==len(after["records"])
         for i,(a,b) in enumerate(zip(before.pop("records"),after.pop("records"))):
+            if case.startswith("detection-") and len(a) == 5 and a[1] == "high":
+                # A confirmed directional HIGH resets the anomaly counter.
+                # The old fallback also emitted HIGH for an unconfirmed mismatch.
+                tool, _, state, pending, enabled = a
+                confirmed = (enabled and state["high_band"] is not None
+                             and state["high_band"]["kind"] == "high"
+                             and state["jam_streak"] == 0)
+                if not confirmed:
+                    assert any(t == tool and idx in (-1, state["last_bin"]) and count <= -3
+                               for t, idx, count in pending)
+                    a[1] = None
             assert a==b, f"{case}: divergence at record {i}"
     assert before==after,case

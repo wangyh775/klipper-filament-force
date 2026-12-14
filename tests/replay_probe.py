@@ -106,7 +106,8 @@ def detection(seed: int) -> dict[str, Any]:
             book, pending, tool, force, speed, EDGES, short_bead=n % 11 == 0,
             confirm_windows=3, recover_windows=2, trip_high=n % 13 != 0,
             eventtime=time, max_gap_s=30., allow_learn=n % 7 != 0, **SCORE)
-        records.append([tool, trip, state(book), sorted([list(k)+[v] for k,v in pending.items()])])
+        records.append([tool, trip, state(book), sorted([list(k)+[v] for k,v in pending.items()]),
+                        n % 13 != 0])
     payload = snapshot(books, PROFILE)
     del payload["saved_at"]
     return {"records": records, "snapshot": payload}
