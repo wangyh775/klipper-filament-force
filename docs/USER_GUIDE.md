@@ -98,7 +98,7 @@ SET changes runtime settings. To retain a qualified value, write it into the CFG
 | Situation | Action |
 |---|---|
 | Normal pause | After attending to the print, use native `RESUME`. |
-| Confirmed plugin-owned jam or runout pause | Query status and inspect filament, nozzle and sensing. Resolve the problem, then use `FILAMENT_FORCE_RESUME` when tare, current tool and fresh samples qualify. |
+| Confirmed plugin-owned jam or runout pause | Check `FILAMENT_FORCE_QUERY`, wait for automatic recovery to finish and resolve the fault. If still paused, use the UI Resume button or `RESUME`. `FILAMENT_FORCE_RESUME` remains available. Both check the job tare, active tool and sample freshness before motion. |
 | Request a plugin-owned manual pause | During an active print without an existing fault, use `FILAMENT_FORCE_PAUSE`. Use the plugin recovery command after resolving it. |
 | Unresolved Z ledger | Reconcile actual coordinates and offset while idle. Acknowledge with `FILAMENT_FORCE_Z_ACK CONFIRM=1` after checking. |
 
