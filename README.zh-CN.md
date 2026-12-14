@@ -166,9 +166,23 @@ FILAMENT_FORCE_TARE CONFIRM=1
 
 ### 5. 试打一件并查看结果
 
-上传一个短测试件并从文件启动打印。现场在控制台执行 `PAUSE`，确认任务进入暂停，再执行 `RESUME`，确认机器返回保存的位置并继续打印。
+#### 在 OrcaSlicer 中上报层号
 
-切片器应上报从 1 开始的层号，默认从第 2 层接纳学习窗口。在试打中执行 `FILAMENT_FORCE_QUERY`，检查布防、速度组窗口数及模型状态。需要看详细窗口时用 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0`。
+插件默认从第 2 层开始学习。缺少层号时，学习窗口不会累积。在当前打印机预设的 **机器 G-code → 换层 G-code**（`layer_change_gcode`）中加入以下一行，保留已有的换层动作。如果已有宏每层都上报从 1 开始的层号，跳过这一步。
+
+```gcode
+SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}
+```
+
+不要在指令前加 `;`，否则它只是一行注释。保留起始 G-code 中的 `PRINT_START` 调用，去皮由该宏执行一次。
+
+保存预设并重新切片。打开旧 3MF 工程时，先确认工程使用了更新后的预设。检查导出的 G-code，前两次换层处应分别出现 `SET_PRINT_STATS_INFO CURRENT_LAYER=1` 和 `SET_PRINT_STATS_INFO CURRENT_LAYER=2`，每层一次。其他切片器请使用各自的层号变量。
+
+#### 试打验证
+
+上传重新切片的短测试件并从文件启动打印。现场在控制台执行 `PAUSE`，确认任务进入暂停，再执行 `RESUME`，确认机器返回保存的位置并继续打印。
+
+在试打中执行 `FILAMENT_FORCE_QUERY`，检查布防、速度组窗口数及模型状态。需要看详细窗口时用 `FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0`。
 
 遇到插件故障暂停时先排除送料或采样问题，再用 `FILAMENT_FORCE_RESUME`。普通暂停使用 `RESUME`。需要配置首层补偿、浮空诊断或换刀时，按[用户手册](docs/USER_GUIDE.zh-CN.md)的场景步骤继续设置。
 
