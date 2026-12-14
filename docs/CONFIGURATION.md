@@ -448,7 +448,7 @@ For cold calibration, the proposal is peak force times `MARGIN`. Both values mus
 |---|---|
 | `SET_PRINT_STATS_INFO CURRENT_LAYER=<n>` | Supplies one-based slicer layers for online correction, learning and recovery. |
 | `M400` | Waits for queued motion, including parking before clearance acknowledgement. |
-| `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | Native normal pause and resume, and the underlying default fault actions. |
+| `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | Ordinary pauses keep the existing macros. With a pending fault, `RESUME` runs the plugin checks first and forwards optional `VELOCITY` to the recovery action. That action can call `RESUME` to invoke the existing macro. Do not bind the UI to a renamed base command, which skips these checks. |
 | `SAVE_CONFIG` | Saves accepted configuration changes, including the calibrated force threshold. |
 
 See [Klipper G-code reference](https://www.klipper3d.org/G-Codes.html).

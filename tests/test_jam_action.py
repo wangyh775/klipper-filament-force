@@ -6,6 +6,8 @@ from unittest.mock import Mock, call
 
 import pytest
 
+from filament_force.fault_controller import install_resume_router
+
 from filament_force.filament_force import FilamentForce, OhShitCal
 from filament_force.first_layer import FirstLayerZControl
 from filament_force.free_air import FreeAirDiagnostic
@@ -138,6 +140,10 @@ def test_both_detectors_pause_then_invoke_preparation(
     assert monitor.actions.pending_target == 400.0
     assert monitor.actions.pending_reason == "jam"
     assert monitor._recovery.state is RecoveryState.WAITING_DIAGNOSIS
+    hint = gcode.respond_info.call_args.args[0]
+    assert "FILAMENT_FORCE_QUERY" in hint
+    assert "FILAMENT_FORCE_RESUME" in hint
+    assert "use RESUME" in hint
     assert gcode.run_script_from_command.call_args_list == [
         call("FILAMENT_FORCE_PAUSE_ACTION REASON=jam\nM400"),
         call("FILAMENT_FORCE_JAM_ACTION TOOL=0 FORCE_G=700.000 TARGET=400.00 FIRST_LAYER=1"
@@ -688,6 +694,50 @@ def test_continuous_diagnosis_without_qualified_distance_submits_no_motion(
                           reason="diagnostic_distance_unqualified")
 
 
+def test_resume_router_without_existing_command(monitor: FilamentForce, gcode: Mock) -> None:
+    gcode.register_command.return_value = None
+    install_resume_router(monitor)
+    gcode.register_command.assert_called_once_with("RESUME", None)
+
+
+def test_resume_router_preserves_user_macro(monitor: FilamentForce, gcode: Mock) -> None:
+    original = Mock()
+    gcode.register_command.return_value = original
+    install_resume_router(monitor)
+    name, resume = gcode.register_command.call_args.args
+    assert name == "RESUME"
+    command = Mock()
+    resume(command)
+    original.assert_called_once_with(command)
+
+
+@pytest.mark.parametrize("reason", ["jam", "runout", "protection"])
+def test_resume_router_rejects_stale_samples(
+    monitor: FilamentForce, gcode: Mock, stats: Mock, reason: str,
+) -> None:
+    original = Mock()
+    gcode.register_command.return_value = original
+    install_resume_router(monitor)
+    resume = gcode.register_command.call_args.args[1]
+    stats.get_status.return_value = {"state": "paused"}
+    monitor.actions.set_pending(tool=0, target=400., reason=reason)
+    monitor._pause_context.request(reason, None)
+    monitor._pause_context.acknowledge()
+    monitor._diag = FreeAirDiagnostic()
+    monitor.tare_reference_g = monitor._force_ref = 0.
+    monitor._force_ref_locked = True
+    monitor._sample_health = SampleHealth(last_host=1.)
+    monitor.sensor_timeout_s = 1.
+    cast(Mock, monitor.reactor).monotonic.return_value = 10.
+    command = Mock()
+    command.error.side_effect = lambda message: RuntimeError(message)
+    with pytest.raises(RuntimeError, match="fresh sensor"):
+        resume(command)
+    assert monitor.actions.pending_recheck and monitor._pause_context.owned
+    original.assert_not_called()
+    gcode.run_script_from_command.assert_not_called()
+
+
 def test_manual_resume_available_after_auto_verification_timeout(
     monitor: FilamentForce, gcode: Mock, stats: Mock, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -706,7 +756,22 @@ def test_manual_resume_available_after_auto_verification_timeout(
     cast(Mock, monitor.reactor).monotonic.return_value = 10.
     monkeypatch.setattr(monitor, "_book_for", Mock())
     monkeypatch.setattr(monitor, "_arm", Mock())
-    monkeypatch.setattr(monitor, "_execute_fault_resume", Mock())
+    original = Mock()
+    gcode.register_command.return_value = original
+    install_resume_router(monitor)
+    resume = gcode.register_command.call_args.args[1]
+    monitor.actions.has_template = {}
+
+    def dispatch(script: str) -> None:
+        inner = Mock()
+        inner.get.return_value = "30"
+        if script == "FILAMENT_FORCE_RESUME_ACTION MODE=manual REASON=jam VELOCITY=30":
+            monitor._default_fault_resume_action(inner)
+        else:
+            assert script == "RESUME VELOCITY=30"
+            resume(inner)
+
+    gcode.run_script_from_command.side_effect = dispatch
     monkeypatch.setattr(monitor, "_wait_fault_resume_ack", Mock(return_value=True))
     monkeypatch.setattr(monitor, "_acknowledge_fault_resume", Mock())
 
@@ -714,10 +779,11 @@ def test_manual_resume_available_after_auto_verification_timeout(
     assert monitor._force_ref_locked
     assert monitor._force_ref == -2000.
     gcmd = Mock()
-    gcmd.get.return_value = None
+    gcmd.get.return_value = "30"
     gcmd.error.side_effect = RuntimeError
-    monitor.cmd_FILAMENT_FORCE_RESUME(gcmd)
-    cast(Mock, monitor._execute_fault_resume).assert_called_once_with(None, "manual")
+    resume(gcmd)
+    original.assert_called_once()
+    assert not monitor.actions.pending_recheck
     assert monitor._recovery.state is RecoveryState.MONITORING
 
 

@@ -619,6 +619,7 @@ class FilamentForce:
         )
 
     def _handle_ready(self) -> None:
+        fault_controller.install_resume_router(self)
         try:
             sensor = self.printer.lookup_object(self.sensor_name)
             self._load_cell = _resolve_load_cell(sensor)

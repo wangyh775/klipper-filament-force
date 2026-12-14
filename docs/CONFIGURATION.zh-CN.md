@@ -464,7 +464,7 @@ FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 |---|---|
 | `SET_PRINT_STATS_INFO CURRENT_LAYER=<n>` | 由切片器在换层时上报当前层号，保持第 1 层从 `1` 开始。层号参与在线 Z 补偿、模型学习和自动恢复。 |
 | `M400` | 等待当前排队运动完成。确认浮空间隙前需要等待对应停车动作完成。 |
-| `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | 管理普通打印的暂停与恢复，也是插件默认动作的底层入口。 |
+| `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | 普通暂停沿用现有宏。有待复查故障时，`RESUME` 先执行插件检查，并把可选的 `VELOCITY` 传给恢复动作。该动作可调用 `RESUME` 执行原有恢复宏。界面按钮应绑定 `RESUME`，直接调用改名后的底层命令会绕过检查。 |
 | `SAVE_CONFIG` | 保存已应用的配置变更。硬力标定产生的阈值可由它写入 `printer.cfg`。 |
 
 相关语法见 [Klipper G-Code 命令参考](https://www.klipper3d.org/G-Codes.html)。

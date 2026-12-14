@@ -89,6 +89,24 @@ def _register_jam_action(self: FilamentForce, config: ConfigWrapper) -> None:
         self.gcode.register_command(_RESUME_ACTION, self._default_fault_resume_action)
 
 
+def install_resume_router(self: FilamentForce) -> None:
+    """Capture the final RESUME handler after gcode_macro rename_existing."""
+    # Klippy stubs omit the unregister overload used by rename_existing.
+    original = cast(Any, self.gcode).register_command("RESUME", None)
+    if original is None:
+        return
+
+    def resume(gcmd: GCodeCommand) -> None:
+        # Both recovery paths clear pending only after checks, before the
+        # action calls RESUME again. Never fall through on a rejected check.
+        if self.actions.pending_recheck:
+            self.cmd_FILAMENT_FORCE_RESUME(gcmd)
+        else:
+            original(gcmd)
+
+    self.gcode.register_command("RESUME", resume)
+
+
 def _default_fault_pause_action(self: FilamentForce, _gcmd: GCodeCommand) -> None:
     self.gcode.run_script_from_command("PAUSE")
 
@@ -215,6 +233,10 @@ def _run_jam_action(self: FilamentForce, tool: int, target: float, force_g: floa
             self._fail_recovery("preparation did not remain paused")
             return
         self._recovery.state = RecoveryState.WAITING_DIAGNOSIS
+        self.gcode.respond_info(
+            "filament_force: Jam pause confirmed. Check FILAMENT_FORCE_QUERY. "
+            "Wait for any automatic recovery to finish. If still paused, clear the fault and "
+            "use RESUME (or FILAMENT_FORCE_RESUME).")
         if self.diagnostic_enabled and self.diagnostic_auto and self._recovery.clearance:
             self.reactor.register_callback(lambda _t: self._auto_diagnose(generation))
     except Exception:

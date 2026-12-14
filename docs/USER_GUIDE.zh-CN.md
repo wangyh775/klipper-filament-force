@@ -98,7 +98,7 @@ FILAMENT_FORCE_SET DEBUG_LOG=0
 | 场景 | 操作 |
 |---|---|
 | 普通暂停 | 处理完成后从机台原生 `RESUME` 恢复。 |
-| 插件报告堵头或断料并确认暂停 | 查看 `FILAMENT_FORCE_QUERY`，检查送料路径、喷嘴、耗材和保护状态。排故并满足去皮、工具及采样条件后，用 `FILAMENT_FORCE_RESUME`。 |
+| 插件报告堵头或断料并确认暂停 | 查看 `FILAMENT_FORCE_QUERY`，等待自动恢复结束并排除故障。若仍暂停，点击界面上的继续打印或执行 `RESUME`。原有的 `FILAMENT_FORCE_RESUME` 仍可用。两种入口都会在恢复运动前检查本次打印的去皮基准、当前工具和采样时效。 |
 | 希望由插件接管一次人工故障暂停 | 在正常打印、当前没有待处理故障时用 `FILAMENT_FORCE_PAUSE`，随后使用插件的故障恢复命令。 |
 | Z 账本提示需要人工核对 | 在机器空闲时先实测并核对坐标与偏移，再用 `FILAMENT_FORCE_Z_ACK CONFIRM=1` 确认。 |
 
