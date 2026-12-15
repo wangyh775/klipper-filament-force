@@ -78,6 +78,7 @@ window_max_sample_gap_s: 0.05
 sample_max_age_s: 1.0
 # Stale stream watchdog; protection pause/escalation.
 sensor_timeout_s: 2.0
+protection_pause_timeout_s: 2.0
 
 # Interior E-speed boundaries; five bins by default.
 speed_bins: 1.0, 2.0, 4.0, 7.0
@@ -166,6 +167,7 @@ Hard-force dwell and statistical HIGH are parallel paths. See [base detection](J
 - `window_min_samples` Minimum samples in a qualified window. Default `5`. Units and limits: count; ≥2.
 - `window_max_sample_gap_s` Max intersample gap; also breaks hard-force dwell evidence. Default `0.05`. Units and limits: s; >0.
 - `sample_max_age_s` Maximum accepted sample age relative to estimated MCU print time. Default `1.0`. Units and limits: s; >0.
+- `protection_pause_timeout_s` sets the positive deadline in seconds after requesting a protective pause. Defaults to `sensor_timeout_s`.
 - `sensor_timeout_s` Stale stream watchdog; protection pause/escalation. Default `2.0`. Units and limits: s; >0.
 
 ### Model learning and storage
@@ -450,6 +452,7 @@ For cold calibration, the proposal is peak force times `MARGIN`. Both values mus
 
 | Command | Role |
 |---|---|
+| `FILAMENT_FORCE_PREFLIGHT` | Check for new samples before warm-up and read missing layer totals from an OrcaSlicer header. |
 | `SET_PRINT_STATS_INFO CURRENT_LAYER=<n>` | Supplies one-based slicer layers for online correction, learning and recovery. |
 | `M400` | Waits for queued motion, including parking before clearance acknowledgement. |
 | `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | Ordinary pauses keep the existing macros. With a pending fault, `RESUME` runs the plugin checks first and forwards optional `VELOCITY` to the recovery action. That action can call `RESUME` to invoke the existing macro. Do not bind the UI to a renamed base command, which skips these checks. |

@@ -54,6 +54,8 @@ FILAMENT_FORCE_TARE CONFIRM=1 CHECK=1
 
 ### 每次打印建立本次去皮
 
+在 `PRINT_START` 的首次加热等待和运动前单独加入 `FILAMENT_FORCE_PREFLIGHT`。它等待新采样，断流会中止启动。保留下方热态去皮。Kalico 需要先知道总层数。预检可从 OrcaSlicer 的虚拟 SD 文件头读取总层数，其他格式请先发送 `SET_PRINT_STATS_INFO TOTAL_LAYER=<实际总层数>`。
+
 打开切片器实际调用的 `PRINT_START`，或机器负责打印启动的宏。把以下两行放在最后一次接触式探测和已确认的浮空移动之后、擦嘴线或其他首次正向 E 动作之前。
 
 ```gcode

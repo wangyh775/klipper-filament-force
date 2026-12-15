@@ -54,6 +54,8 @@ Enter the result, including its sign, as `tare_reference_g`. Save the CFG and re
 
 ### Capture tare for each print
 
+Add `FILAMENT_FORCE_PREFLIGHT` before the first heater wait or move in `PRINT_START`. It requires new samples and aborts startup if none arrive. Keep the hot tare below. Kalico needs a total before current layer updates. Preflight reads the OrcaSlicer virtual SD header when available. For other formats, send `SET_PRINT_STATS_INFO TOTAL_LAYER=<actual count>` first.
+
 Find the `PRINT_START` or equivalent start macro used by your slicer. Insert the two lines below after the final contact probe and a move to verified clearance, before the prime line or any other positive E move.
 
 ```gcode
