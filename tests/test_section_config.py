@@ -145,9 +145,28 @@ def test_resume_policy_cannot_allow_resume_in_z_correction_layers(base):
         load_config(cast("ConfigWrapper", Config(base)))
 
 
+@pytest.mark.parametrize("suffix", ["", "_advanced"])
+def test_supervised_profiles(base, suffix):
+    example = configparser.ConfigParser(interpolation=None)
+    example.read(Path(__file__).resolve().parents[1] / f"filament_force{suffix}.cfg",
+                 encoding="utf-8")
+    sections = {name: dict(example[name]) for name in example.sections()}
+    options = sections["filament_force"]
+    advanced = bool(suffix)
+    assert example.getboolean("filament_force", "model_persistence") == advanced
+    options.update(base["filament_force"])
+    monitor = load_config(cast("ConfigWrapper", Config(sections)))
+    assert monitor.model_learning == monitor.runout_detection == monitor.sigma_jam == advanced
+    assert monitor.learn_from_layer == 2
+    assert monitor.history_n == 32 and monitor.min_learn_windows == 12
+    assert not monitor.first_layer.enabled
+    assert monitor.diagnostic_enabled == advanced
+    assert not monitor.diagnostic_auto and not monitor.auto_resume_enabled
+
+
 def test_example_loads_all_stages_and_keeps_actions_separate(base):
     example = configparser.ConfigParser(interpolation=None)
-    example.read(Path(__file__).resolve().parents[1] / "filament_force.cfg", encoding="utf-8")
+    example.read(Path(__file__).resolve().parents[1] / "filament_force_full.cfg", encoding="utf-8")
     assert example.has_section("filament_force_z_adjust")
     assert "enabled" not in example["filament_force_diagnostic"]
     assert example.getboolean("filament_force_diagnostic", "auto")
@@ -158,6 +177,7 @@ def test_example_loads_all_stages_and_keeps_actions_separate(base):
     sections["filament_force"].update(base["filament_force"])
     config = Config(sections)
     monitor = load_config(cast("ConfigWrapper", config))
+    assert monitor.model_learning and monitor.sigma_jam and monitor.runout_detection
     assert monitor.first_layer.enabled
     assert monitor.diagnostic_enabled and monitor.diagnostic_auto
     assert monitor.auto_resume_enabled

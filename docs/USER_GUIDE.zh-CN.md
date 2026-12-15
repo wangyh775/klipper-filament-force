@@ -16,7 +16,7 @@
 
 1. 完成[安装](INSTALL.zh-CN.md)，确认实际 Klipper/Kalico 源码路径与配置目录。
 2. 找到已标定称重对象和常用挤出机。单挤出机通常是 `load_cell_probe` 和 `extruder`，实际以本机段名为准。
-3. 首次使用先加载基础段。安装器复制的是全功能示例，下面是一份用于基础监控的起点。已有 CFG 中合并同一段，已有的传感器、宏和机台标定值按实际配置保留。
+3. 首次使用先加载基础段。安装器复制基础配置，下面仅列出关键字段。已有 CFG 中合并同一段，已有的传感器、宏和机台标定值按实际配置保留。
 
 ```ini
 # filament_force.cfg
@@ -24,7 +24,10 @@
 sensor: load_cell_probe
 extruder: extruder
 continuous_detection: True
-model_persistence: True
+model_learning: False
+sigma_jam: False
+runout_detection: False
+model_persistence: False
 model_profile: default
 # tare_reference_g: <下面测得的有符号参考力>
 ```
@@ -66,7 +69,7 @@ FILAMENT_FORCE_TARE CONFIRM=1
 SET_PRINT_STATS_INFO CURRENT_LAYER=<本层的 1 基层号>
 ```
 
-默认从第 2 层接纳学习窗口。启用前 N 层在线补偿时，层号也会参与补偿资格判断。
+基础版关闭学习、统计堵头及断料判断，窗口计数保持为零。启用学习后默认从第 2 层接纳学习窗口。启用前 N 层在线补偿时，层号也会参与补偿资格判断。
 
 ## 监督首件打印，查看是否在学习
 

@@ -114,7 +114,7 @@ cd klipper-filament-force
 
 ### 2. 加载基础配置
 
-新安装时，可以先将复制来的全功能示例改为下面的基础配置。已有机器配置按实际情况合并，确保主段只定义一次。`sensor` 应与已标定的称重对象一致。
+安装器复制基础监测配置。下方列出关键字段，保留文件中的其余参数。已有机器配置按实际情况合并，确保主段只定义一次。`sensor` 应与已标定的称重对象一致。
 
 ```ini
 # filament_force.cfg
@@ -122,6 +122,10 @@ cd klipper-filament-force
 sensor: load_cell_probe
 extruder: extruder
 continuous_detection: True
+model_learning: False
+sigma_jam: False
+runout_detection: False
+model_persistence: False
 # tare_reference_g: <下一步测得的有符号力值>
 ```
 
@@ -168,7 +172,7 @@ FILAMENT_FORCE_TARE CONFIRM=1
 
 #### 在 OrcaSlicer 中上报层号
 
-插件默认从第 2 层开始学习。缺少层号时，学习窗口不会累积。在当前打印机预设的 **机器 G-code → 换层 G-code**（`layer_change_gcode`）中加入以下一行，保留已有的换层动作。如果已有宏每层都上报从 1 开始的层号，跳过这一步。
+基础版关闭学习。启用学习后，默认从第 2 层开始。缺少层号时，学习窗口不会累积。在当前打印机预设的 **机器 G-code → 换层 G-code**（`layer_change_gcode`）中加入以下一行，保留已有的换层动作。如果已有宏每层都上报从 1 开始的层号，跳过这一步。
 
 ```gcode
 SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}

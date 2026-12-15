@@ -12,7 +12,7 @@
 - [命令参考](#命令参考)
 - [旧配置归档](../CHANGELOG.md#旧配置迁移)
 
-**只做基础监控时，使用 `[filament_force]`。** 加入 Z 补偿段或浮空诊断段即启用对应功能。下文的 INI 展示实际写法。源码默认与示例值有差异时，参数说明会明确标出。仓库的[全功能示例](../filament_force.cfg)同时开启在线补偿、自动诊断和自动恢复，加载前按实机验证。
+**只做基础监控时，使用 `[filament_force]`。** 加入 Z 补偿段或浮空诊断段即启用对应功能。下文的 INI 展示实际写法。源码默认与示例值有差异时，参数说明会明确标出。仓库的[全功能示例](../filament_force_full.cfg)同时开启在线补偿、自动诊断和自动恢复，加载前按实机验证。
 
 力值单位 `gf` 表示标定后的克力。E 距离与 E 速度指耗材的进给距离和速度。
 
@@ -45,7 +45,9 @@ baseline_time: 0.15
 # 绝对力持续超限多久才确认，单位 s
 jam_dwell_s: 0.15
 # 开启统计高力堵头检测
+model_learning: True
 sigma_jam: True
+runout_detection: True
 # 用于评分的统计检测器
 statistical_strategy: statistical_force
 # 统计高力阈值的标准差倍数
@@ -146,6 +148,8 @@ z_ownership_file: ~/printer_data/config/filament_force_z_ownership.json
 
 - `oh_shit_force` 相对去皮基准的绝对力阈值，单位 gf，取正值。4000 是源码默认值，机器阈值须实测。若 SAVE_CONFIG 已把实测值写入 printer.cfg，include 文件中保持省略。默认 `4000.0`。
 - `jam_dwell_s` 绝对力连续超限多久才触发，单位 s，取正值。默认 `0.15`。
+- `model_learning` 控制速度组及全局断料参考的更新。默认 `True`。关闭后仍可检查已有参考。若需冷启动时不读旧模型，同时关闭 `model_persistence` 并重启。
+- `runout_detection` 控制统计低力断料暂停，默认 `True`。关闭后低力仍用于排除不健康的学习及恢复窗口。
 - `sigma_jam` 开启统计高力堵头检测。绝对力检测独立运行。默认 `True`。
 - `statistical_strategy` 用于统计评分的检测器名称。默认 `statistical_force`。
 - `high_sigma` 统计高力阈值的标准差倍数，取正值。增大后更难达到高力阈值。默认 `4.0`。
@@ -421,7 +425,7 @@ FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 | 用途 | 可传参数 |
 |---|---|
 | 监控与日志 | `ENABLE`、`DEBUG_LOG`、`QUIET` |
-| 堵头、断料及窗口 | `OH_SHIT_FORCE`、`SIGMA_JAM`、`HIGH_SIGMA`、`MIN_DELTA_G`、`CONFIRM_WINDOWS`、`RECOVER_WINDOWS`、`DROP_RATIO`、`RUNOUT_MAX_LEVEL_G`、`DETECTION_LENGTH`、`MIN_E_SPEED`、`IDLE_RESET_S`、`MIN_LEARN_S` |
+| 堵头、断料及窗口 | `OH_SHIT_FORCE`、`MODEL_LEARNING`、`SIGMA_JAM`、`RUNOUT_DETECTION`、`HIGH_SIGMA`、`MIN_DELTA_G`、`CONFIRM_WINDOWS`、`RECOVER_WINDOWS`、`DROP_RATIO`、`RUNOUT_MAX_LEVEL_G`、`DETECTION_LENGTH`、`MIN_E_SPEED`、`IDLE_RESET_S`、`MIN_LEARN_S` |
 | 模型 | `SPEED_BINS`、`HISTORY_N`、`MIN_LEARN_WINDOWS` |
 | 主动耗材检查 | `PROBE_SPIKE_G`、`PROBE_RETRACT_MM`、`PROBE_EXTRA_PRIME_MM`、`PROBE_FEEDRATE` |
 

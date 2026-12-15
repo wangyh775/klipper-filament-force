@@ -213,7 +213,7 @@ def main() -> None:
         print("Add [filament_force_events] to moonraker.conf, then restart Moonraker.")
     config_path = args.config_dir.expanduser() / EXAMPLE_CFG
     if copy_example_cfg(repo_dir / EXAMPLE_CFG, config_path):
-        print(f"Copied the full-feature example to {config_path}")
+        print(f"Copied the basic monitoring example to {config_path}")
     else:
         print(f"Kept the existing configuration at {config_path}")
     print("Review or migrate the CFG before including it or restarting Klipper.")

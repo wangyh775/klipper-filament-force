@@ -114,7 +114,7 @@ Use `~/kalico` if that is the firmware checkout. The installer copies the exampl
 
 ### 2. Load base monitoring
 
-For a fresh setup, replace the copied full-feature example with the base section below. Merge with existing machine settings if present, with one definition of this section. Use the name of your calibrated force sensor.
+The installer copies the basic profile. Edit the key fields below and retain the remaining settings. Merge with existing machine settings if present, with one definition of this section. Use the name of your calibrated force sensor.
 
 ```ini
 # filament_force.cfg
@@ -122,6 +122,10 @@ For a fresh setup, replace the copied full-feature example with the base section
 sensor: load_cell_probe
 extruder: extruder
 continuous_detection: True
+model_learning: False
+sigma_jam: False
+runout_detection: False
+model_persistence: False
 # tare_reference_g: <signed force measured below>
 ```
 
@@ -168,7 +172,7 @@ Look for `software tare locked` in the console. See [tare troubleshooting](docs/
 
 #### Report layer numbers from OrcaSlicer
 
-Learning starts at layer 2 by default and needs a reported layer number. In the active printer preset, add this line under **Machine G-code → Layer change G-code** (`layer_change_gcode`). Keep existing layer actions. Skip this step if a macro already reports each layer starting at 1.
+The basic profile does not learn. When enabled, learning starts at layer 2 by default and needs a reported layer number. In the active printer preset, add this line under **Machine G-code → Layer change G-code** (`layer_change_gcode`). Keep existing layer actions. Skip this step if a macro already reports each layer starting at 1.
 
 ```gcode
 SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}

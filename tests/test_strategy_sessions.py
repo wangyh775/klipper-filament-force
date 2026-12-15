@@ -1,3 +1,5 @@
+import pytest
+
 from filament_force.band_detection import AnomalyKind
 from filament_force.context import OperatingContext
 from filament_force.detection_pipeline import ToolForceBook, observe_restored
@@ -123,3 +125,24 @@ def test_conservative_multi_strategy_fusion() -> None:
     group.reset()
     healthy.reset.assert_called_once()
     unknown.reset.assert_called_once()
+
+
+@pytest.mark.parametrize("learn", [False, True])
+@pytest.mark.parametrize("high", [False, True])
+@pytest.mark.parametrize("low", [False, True])
+def test_independent_force_switches(learn, high, low):
+    config = StatisticalConfig(model_learning=learn, trip_high=high, trip_low=low)
+    for value, enabled, kind in ((2000., high, AnomalyKind.HIGH),
+                                 (10., low, AnomalyKind.LOW)):
+        model = source()
+        strategy = StatisticalForceStrategy(model, config)
+        strategy.observe_window(1000., context(1.))
+        assert len(model.book.bins[1].windows) == 5 + int(learn)
+        assert len(model.book.runout.windows) == 5 + int(learn)
+        before = model.snapshot()
+        for t in (2., 3.):
+            assert strategy.observe_window(value, context(t)).trip is None
+        decision = strategy.observe_window(value, context(4.))
+        assert decision.trip is (kind if enabled else None)
+        assert not decision.healthy
+        assert model.snapshot() == before

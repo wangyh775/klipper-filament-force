@@ -246,6 +246,7 @@ class ToolForceBook:
         drop_ratio: float = 0.35,
         runout_max_level_g: float = 80.0,
         trip_high: bool = True,
+        trip_low: bool = True,
         allow_learn: bool = True,
     ) -> AnomalyKind | None:
         """Score one raw-gram window.
@@ -322,7 +323,7 @@ class ToolForceBook:
             recover_windows=recover_windows,
             drop_ratio=drop_ratio,
             runout_max_level_g=runout_max_level_g,
-            trip_low=True,
+            trip_low=trip_low,
             allow_learn=allow_learn,
         )
         return high_trip or low_trip
@@ -345,6 +346,7 @@ def observe_restored(
     drop_ratio: float,
     runout_max_level_g: float,
     trip_high: bool,
+    trip_low: bool = True,
     eventtime: float | None = None,
     max_gap_s: float = 30.0,
     allow_learn: bool = True,
@@ -405,7 +407,7 @@ def observe_restored(
     trip = book.observe(
         raw_g, e_speed, edges, short_bead=False,
         confirm_windows=confirm_windows, recover_windows=recover_windows,
-        trip_high=trip_high,
+        trip_high=trip_high, trip_low=trip_low,
         allow_learn=admit_restored_window(allowed=allow_learn, pending_validation=bool(keys)),
         **score_args,
     )
