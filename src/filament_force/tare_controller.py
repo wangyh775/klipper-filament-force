@@ -1,6 +1,8 @@
 """Qualified hot tare and the print extrusion guard."""
 from __future__ import annotations
 
+import os
+import re
 from math import isfinite
 from typing import TYPE_CHECKING, Any, cast
 
@@ -30,6 +32,60 @@ def _sync_tare_job(self: FilamentForce, *_args: object) -> None:
     self._tare_job = job
 
 
+def _sd_total(sd: Any) -> int | None:
+    # Never seek the live virtual SD reader, which may already have read ahead.
+    try:
+        header = getattr(os, "pread")(sd.current_file.fileno(), 4096, 0)
+    except (AttributeError, OSError, ValueError, TypeError):
+        return None
+    match = re.search(rb"(?im)^;[ \t]*total layer number:[ \t]*([1-9][0-9]{0,6})[ \t]*\r?$",
+                      header)
+    return int(match[1]) if match else None
+
+
+def cmd_FILAMENT_FORCE_PREFLIGHT(self: FilamentForce, gcmd: GCodeCommand) -> None:
+    """Run synchronously before blocking heater waits, without moving or taring."""
+    self._sync_tare_job()
+    if (not self.enabled or self._load_cell is None or self._estimated_print_time is None
+            or self._force_ref_locked or self._seen_forward_e or self.suppress
+            or self.actions.pending_recheck or self._protection_queued
+            or self._diag.active or self._spike.active or self._cal.active
+            or self.actions.print_stats_state() == "paused"):
+        raise gcmd.error("filament_force: preflight requires enabled, idle or pre-tare monitor")
+    job = self._tare_job
+    generation = self._diag_generation
+    if not self._client_attached:
+        self._load_cell.add_client(self._force_client)
+        self._client_attached = True
+    start = self.reactor.monotonic()
+    first = self._estimated_print_time(start)
+    deadline = start + min(1.0, self.sensor_timeout_s * 0.75)
+    now = start
+    while True:
+        self._sync_tare_job()
+        if (self._tare_job != job or generation != self._diag_generation
+                or self._protection_queued or not self.enabled):
+            raise gcmd.error("filament_force: preflight context changed")
+        last = self._sample_health.last_mcu
+        received = self._sample_health.last_host
+        if last is not None and last > first and received is not None and received > start:
+            break
+        if now >= deadline:
+            raise gcmd.error("filament_force: no new load cell samples during preflight; "
+                             "check the sensor stream before restarting the job")
+        self.reactor.pause(min(deadline, now + 0.05))
+        now = self.reactor.monotonic()
+    stats = self.printer.lookup_object("print_stats", None)
+    total = getattr(stats, "info_total_layer", None)
+    if job is not None and not total:
+        total = _sd_total(self.printer.lookup_object("virtual_sdcard", None))
+        if total:
+            self.gcode.run_script_from_command(f"SET_PRINT_STATS_INFO TOTAL_LAYER={total}")
+        else:
+            gcmd.respond_info("filament_force: no layer count in header; provide TOTAL_LAYER in slicer")
+    gcmd.respond_info(f"filament_force: fresh load cell data; total_layer={total or 'unknown'}")
+
+
 class PrintExtrusionGuard:
     """Chain after the configured move transform and guard positive print E."""
     def __init__(self, host: FilamentForce) -> None:
@@ -53,6 +109,9 @@ class PrintExtrusionGuard:
                     raise host.gcode.error(
                         "filament_force: print requires a qualified tare before extrusion; "
                         "call FILAMENT_FORCE_TARE CONFIRM=1 from PRINT_START")
+                age = host._sample_health.age(host.reactor.monotonic())
+                if age is None or age >= host.sensor_timeout_s or host._protection_queued:
+                    raise host.gcode.error("filament_force: fresh force samples required before extrusion")
                 host._seen_forward_e = True
             layers = getattr(host, "_layers", None)
             register = getattr(self.toolhead, "register_lookahead_callback", None)

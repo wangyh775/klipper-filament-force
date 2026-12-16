@@ -143,6 +143,7 @@ class FilamentForce:
     _reset_stability = recovery_controller._reset_stability
     _note_stability = recovery_controller._note_stability
     cmd_FILAMENT_FORCE_RESUME = recovery_controller.cmd_FILAMENT_FORCE_RESUME
+    cmd_FILAMENT_FORCE_PREFLIGHT = tare_controller.cmd_FILAMENT_FORCE_PREFLIGHT
     cmd_FILAMENT_FORCE_TARE = tare_controller.cmd_FILAMENT_FORCE_TARE
     _sync_tare_job = tare_controller._sync_tare_job
     # protection_controller
@@ -349,6 +350,10 @@ class FilamentForce:
             raise config.error("filament_force: tare reference and tolerance must be finite")
         self._tare_capture: TareCapture | None = None
         self._tare_job: tuple[str, float] | None = None
+        self.protection_pause_timeout_s = config.getfloat(
+            "protection_pause_timeout_s", self.sensor_timeout_s, above=0.0)
+        if not math.isfinite(self.protection_pause_timeout_s):
+            raise config.error("filament_force: protection_pause_timeout_s must be finite")
         self._watchdog_started: float | None = None
         self._protection_queued = False
         self._protection_generation: int | None = None
@@ -492,6 +497,10 @@ class FilamentForce:
         )
 
         self._register_jam_action(config)
+        self.gcode.register_command(
+            "FILAMENT_FORCE_PREFLIGHT", self.cmd_FILAMENT_FORCE_PREFLIGHT,
+            desc="Check fresh force samples before warm-up and read the SD layer count",
+        )
         self.gcode.register_command(
             "FILAMENT_FORCE_TARE", self.cmd_FILAMENT_FORCE_TARE,
             desc="Lock a qualified hot stationary software tare before printing",
@@ -1385,6 +1394,8 @@ class FilamentForce:
             last_z = hist.last_z_score
         return {
             "protection_fault": self._protection_fault,
+            "reported_layer": self._layers.queued_layer,
+            "protection_pause_timeout_s": self.protection_pause_timeout_s,
             "sensor_last_sample_age_s": self._sample_health.age(self.reactor.monotonic()),
             "window_quality": self._window_quality,
             "invalid_windows": self._invalid_windows,
@@ -1662,6 +1673,7 @@ class FilamentForce:
         bins_block = "\n".join(bin_lines)
         gcmd.respond_info(
             "filament_force:\n"
+            f"  reported_layer={self._layers.queued_layer} "
             f"  first_layer_z={'on' if self.first_layer.enabled else 'off'}"
             f" adjustments={self.first_layer.adjustments}/{self.first_layer.max_adjustments}"
             f" total={self.first_layer.applied_mm:.3f}mm\n"

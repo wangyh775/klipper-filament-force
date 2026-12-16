@@ -165,6 +165,8 @@ tare_reference_g: -23.450
 
 ### 4. 在 PRINT_START 中为每次打印重新去皮
 
+在 `PRINT_START` 的首次加热等待和运动前单独加入 `FILAMENT_FORCE_PREFLIGHT`。它等待新采样，断流会中止启动。保留下方热态去皮。Kalico 需要先知道总层数。预检可从 OrcaSlicer 的虚拟 SD 文件头读取总层数，其他格式请先发送 `SET_PRINT_STATS_INFO TOTAL_LAYER=<实际总层数>`。
+
 参考力用于检查残余负载。每次打印都会重新采样，验证通过后将本次零点保存在内存中。在现有启动宏中，等热端温度就绪、最后一次接触探测完成且喷嘴已移至浮空位置后，在擦嘴线等首次正向挤出前加入以下两行。
 
 ```gcode

@@ -421,11 +421,13 @@ def test_protection_escalates_if_pause_callback_cannot_acquire_mutex(monitor: Fi
     monitor._force_ref_locked = True
     monitor._recovery.state = RecoveryState.RESUMING
     monitor._protection_watchdog(3.0)
-    monitor._protection_watchdog(4.9)
+    monitor.protection_pause_timeout_s = 2.5
+    monitor._protection_watchdog(5.1)
     cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()
-    monitor._protection_watchdog(5.0)
+    monitor._protection_watchdog(5.5)
     monitor._protection_watchdog(6.0)
-    cast(Mock, monitor.printer).invoke_shutdown.assert_called_once()
+    cast(Mock, monitor.printer).invoke_shutdown.assert_called_once_with(
+        "filament_force: protection pause deadline exceeded (load cell stream stale)")
 
 
 def test_diagnostic_shutdown_is_latched_and_mutex_free(monitor: FilamentForce) -> None:
