@@ -57,6 +57,7 @@ The hard-force and statistical detection paths converge on a shared fault lifecy
 ├── filament_force.cfg
 ├── filament_force_z_adjust.cfg
 ├── filament_force_diagnostic.cfg
+├── filament_force_recording.cfg
 ├── install.py                    # Installer
 ├── install.sh                    # Shell entrypoint
 ├── docs/
@@ -112,7 +113,7 @@ cd klipper-filament-force
 ./install.sh ~/klipper
 ```
 
-Pass `~/kalico` for a Kalico checkout. Each install overwrites three CFG files in `~/printer_data/config` or the path selected with `--config-dir`. Changed originals are backed up as `.bak` files under `.filament-force-backup-*/` in that directory. Restore sensor settings, tare reference, model switches and other machine values before restarting.
+Pass `~/kalico` for a Kalico checkout. Each install overwrites four CFG files in `~/printer_data/config` or the path selected with `--config-dir`. Changed originals are backed up as `.bak` files under `.filament-force-backup-*/` in that directory. Restore sensor settings, tare reference, model switches and other machine values before restarting.
 
 ### 2. Load base monitoring
 
@@ -140,7 +141,10 @@ Add the include to the active `printer.cfg`:
 [include filament_force.cfg]
 # [include filament_force_z_adjust.cfg]
 # [include filament_force_diagnostic.cfg]
+# [include filament_force_recording.cfg]
 ```
+
+For research capture, also set `enabled: True` in the fourth file. See [recording and integrity checks](docs/RECORDING.md).
 
 Restart Klipper while idle and run `FILAMENT_FORCE_QUERY`. Check sensor readiness. The idle printer may show `armed=no`.
 

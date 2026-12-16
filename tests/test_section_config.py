@@ -147,10 +147,12 @@ def test_resume_policy_cannot_allow_resume_in_z_correction_layers(base):
 
 @pytest.mark.parametrize("z_enabled", [False, True])
 @pytest.mark.parametrize("diagnostic", [False, True])
-def test_modular_configs(base, z_enabled, diagnostic):
+@pytest.mark.parametrize("recording", [False, True])
+def test_modular_configs(base, z_enabled, diagnostic, recording):
     sections = {}
     for name, enabled in (("filament_force", True), ("filament_force_z_adjust", z_enabled),
-                          ("filament_force_diagnostic", diagnostic)):
+                          ("filament_force_diagnostic", diagnostic),
+                          ("filament_force_recording", recording)):
         if not enabled:
             continue
         example = configparser.ConfigParser(interpolation=None)

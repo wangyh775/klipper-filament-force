@@ -91,6 +91,7 @@ class RollingForceHistory:
     def __init__(self, history_n: int, min_learn_windows: int) -> None:
         self.history_n = max(1, history_n)
         self.min_learn_windows = max(1, min_learn_windows)
+        self.updates = 0
         self.windows: Deque[float] = deque(maxlen=self.history_n)
 
     @property
@@ -114,3 +115,4 @@ class RollingForceHistory:
 
     def append(self, level_g: float) -> None:
         self.windows.append(level_g)
+        self.updates += 1

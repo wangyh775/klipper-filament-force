@@ -24,7 +24,7 @@ def test_install_configs_overwrites_with_backups(tmp_path):
     dest = tmp_path / "config"
     dest.mkdir()
     names = ("filament_force.cfg", "filament_force_z_adjust.cfg",
-             "filament_force_diagnostic.cfg")
+             "filament_force_diagnostic.cfg", "filament_force_recording.cfg")
     for name in (*names, "printer.cfg", "filament_force_model.json"):
         (dest / name).write_text(name)
     _install.install_configs(ROOT, dest)

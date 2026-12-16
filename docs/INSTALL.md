@@ -19,7 +19,7 @@ cd klipper-filament-force
 ./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-Pass `~/kalico` for a Kalico checkout. Each install overwrites three CFG files in `~/printer_data/config` or the path selected with `--config-dir`. Changed originals are backed up as `.bak` files under `.filament-force-backup-*/` in that directory. Restore sensor settings, tare reference, model switches and other machine values before restarting.
+Pass `~/kalico` for a Kalico checkout. Each install overwrites four CFG files in `~/printer_data/config` or the path selected with `--config-dir`. Changed originals are backed up as `.bak` files under `.filament-force-backup-*/` in that directory. Restore sensor settings, tare reference, model switches and other machine values before restarting.
 
 The required base file disables learning, statistical jam detection, runout and persistence by default. Uncomment either or both optional includes for online Z adjustment and manual free-air diagnosis. Automatic resume is off. The installer leaves `printer.cfg` untouched. Remove old profile includes and avoid wildcards that enable optional sections.
 
@@ -27,7 +27,10 @@ The required base file disables learning, statistical jam detection, runout and 
 [include filament_force.cfg]
 # [include filament_force_z_adjust.cfg]
 # [include filament_force_diagnostic.cfg]
+# [include filament_force_recording.cfg]
 ```
+
+For research capture, also set `enabled: True` in the fourth file. See [recording and integrity checks](RECORDING.md).
 
 ## Verify that the extra loaded
 

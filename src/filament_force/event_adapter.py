@@ -32,6 +32,9 @@ def _publish_event(self: EventHost, kind: str, **fields: Any) -> dict[str, Any] 
         event = self._event_journal.emit(
             kind, host_monotonic_s=self.reactor.monotonic(),
             incident_id=self._incident_id, **fields)
+        recorder = getattr(self, "_recorder", None)
+        if recorder and recorder.active:
+            recorder.session.put("event", event)
         # Native Klippy listeners are notified outside the fault action.
         # Exceptions in observers must not prevent PAUSE.
         self.reactor.register_callback(

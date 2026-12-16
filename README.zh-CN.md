@@ -57,6 +57,7 @@
 ├── filament_force.cfg
 ├── filament_force_z_adjust.cfg
 ├── filament_force_diagnostic.cfg
+├── filament_force_recording.cfg
 ├── install.py                    # 安装器
 ├── install.sh                    # Shell 安装入口
 ├── docs/
@@ -112,7 +113,7 @@ cd klipper-filament-force
 ./install.sh ~/klipper
 ```
 
-如果源码在 `~/kalico`，请传入实际路径。安装器会将三个 CFG 覆盖复制到 `~/printer_data/config`，可用 `--config-dir` 更改路径。内容不同的旧文件先备份到该目录下的 `.filament-force-backup-*/`，扩展名为 `.bak`。重启前请从备份合并传感器、去皮参考值、模型开关和其他实机参数。
+如果源码在 `~/kalico`，请传入实际路径。安装器会将四个 CFG 覆盖复制到 `~/printer_data/config`，可用 `--config-dir` 更改路径。内容不同的旧文件先备份到该目录下的 `.filament-force-backup-*/`，扩展名为 `.bak`。重启前请从备份合并传感器、去皮参考值、模型开关和其他实机参数。
 
 ### 2. 加载基础配置
 
@@ -140,7 +141,10 @@ model_persistence: False
 [include filament_force.cfg]
 # [include filament_force_z_adjust.cfg]
 # [include filament_force_diagnostic.cfg]
+# [include filament_force_recording.cfg]
 ```
+
+实验记录另需在第四个文件中设置 `enabled: True`。参见[原始数据与完整性检查](docs/RECORDING.md)。
 
 空闲时重启 Klipper，打开控制台执行 `FILAMENT_FORCE_QUERY`，检查传感器就绪。待机时 `armed=no` 是正常状态。
 
