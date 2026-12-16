@@ -88,6 +88,8 @@ def _resolve_load_cell(sensor: object) -> LoadCell:
 
 
 class FilamentForce:
+    model_learning: bool = True
+    runout_detection: bool = True
     # Set by fault_controller during weak-hook registration.
     _custom_jam_action: bool
     _custom_resume_action: bool
@@ -360,6 +362,8 @@ class FilamentForce:
         self._resume_capture: FreeAirDiagnostic | None = None
         self.min_delta_g: float = config.getfloat("min_delta_g", 15.0, above=0.0)
         self.high_sigma: float = config.getfloat("high_sigma", 4.0, above=0.0)
+        self.model_learning = config.getboolean("model_learning", True)
+        self.runout_detection = config.getboolean("runout_detection", True)
         self.sigma_jam: bool = config.getboolean("sigma_jam", True)
         self.drop_ratio: float = config.getfloat(
             "drop_ratio", 0.35, minval=0.0, maxval=1.0
@@ -614,6 +618,8 @@ class FilamentForce:
             f" armed={'yes' if self._armed else 'no'}"
             f" suppress={'yes' if self.suppress else 'no'}"
             f" sensor={self.sensor_name}:{'ready' if self._load_cell is not None else 'unavailable'}"
+            f" model_learning={'on' if self.model_learning else 'off'}"
+            f" runout_detection={'on' if self.runout_detection else 'off'}"
             f" sigma_jam={'on' if self.sigma_jam else 'off'}"
             f" oh_shit_force={self.oh_shit_force:.1f}g"
         )
@@ -1451,6 +1457,8 @@ class FilamentForce:
             "debug_log": 1 if self.debug_log else 0,
             "drop_ratio": self.drop_ratio,
             "runout_max_level_g": self.runout_max_level_g,
+            "model_learning": int(self.model_learning),
+            "runout_detection": int(self.runout_detection),
             "sigma_jam": 1 if self.sigma_jam else 0,
             "oh_shit_force": self.oh_shit_force,
             "last_oh_shit_cal_peak_g": self._cal.last_peak_g,
@@ -1518,8 +1526,18 @@ class FilamentForce:
         if high_sigma is not None:
             self.high_sigma = high_sigma
         sigma_jam = gcmd.get_int("SIGMA_JAM", None, minval=0, maxval=1)
-        if sigma_jam is not None:
+        runout = gcmd.get_int("RUNOUT_DETECTION", None, minval=0, maxval=1)
+        learning = gcmd.get_int("MODEL_LEARNING", None, minval=0, maxval=1)
+        if learning is not None:
+            self.model_learning = bool(learning)
+        if sigma_jam is not None and self.sigma_jam != bool(sigma_jam):
             self.sigma_jam = bool(sigma_jam)
+            for book in self.books.values():
+                book.jam_confirmation.reset()
+        if runout is not None and self.runout_detection != bool(runout):
+            self.runout_detection = bool(runout)
+            for book in self.books.values():
+                book.runout.confirmation.reset()
         confirm = gcmd.get_int("CONFIRM_WINDOWS", None, minval=1)
         if confirm is not None:
             self.confirm_windows = confirm
@@ -1588,6 +1606,8 @@ class FilamentForce:
             f" extra_prime={self.probe_extra_prime_mm:.2f}mm"
             f" feed={self.probe_feedrate:.1f}mm/s\n"
             f"  high_sigma={self.high_sigma:.1f}"
+            f" model_learning={'on' if self.model_learning else 'off'}"
+            f" runout_detection={'on' if self.runout_detection else 'off'}"
             f" sigma_jam={'on' if self.sigma_jam else 'off'}"
             f" detection_length={self.detection_length:.1f}mm"
             f" min_e_speed={self.min_e_speed:.2f}"

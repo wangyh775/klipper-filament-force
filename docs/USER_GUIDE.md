@@ -16,7 +16,7 @@ Base monitoring uses qualified samples and normal print windows to learn statist
 
 1. Complete [installation](INSTALL.md) using the actual Klipper/Kalico checkout and printer config directory.
 2. Identify the calibrated force object and the extruder. A typical single-extruder setup uses `load_cell_probe` and `extruder`. Use your machine's names.
-3. Load only the base section for the first print. The installer copies the full-feature example. The block below is a starting point for basic monitoring. Merge it into an existing machine CFG with one definition of the section and retain qualified machine-specific settings.
+3. Load only the base section for the first print. The installer copies the basic profile. The block below shows key fields only. Merge it into an existing machine CFG with one definition of the section and retain qualified machine-specific settings.
 
 ```ini
 # filament_force.cfg
@@ -24,7 +24,10 @@ Base monitoring uses qualified samples and normal print windows to learn statist
 sensor: load_cell_probe
 extruder: extruder
 continuous_detection: True
-model_persistence: True
+model_learning: False
+sigma_jam: False
+runout_detection: False
+model_persistence: False
 model_profile: default
 # tare_reference_g: <signed force reading from the next step>
 ```
@@ -66,7 +69,7 @@ Keep one-based layer reports from the slicer. If the setup already calls `SET_PR
 SET_PRINT_STATS_INFO CURRENT_LAYER=<one-based-layer>
 ```
 
-Learning defaults to layer 2. Layer reporting is also used by early-layer correction.
+The basic profile disables learning, statistical jam and runout trips. History counts stay at zero. When enabled, learning defaults to layer 2. Layer reporting is also used by early-layer correction.
 
 ## Supervise a healthy print and inspect the model
 

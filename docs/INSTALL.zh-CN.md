@@ -19,12 +19,14 @@ cd klipper-filament-force
 ./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-如果源码位于 `~/kalico` 或其他路径，传入实际目录。安装器会链接插件、清除旧 shim 和字节码，并将 `filament_force.cfg` 自动复制到 `~/printer_data/config`，也可用 `--config-dir` 指定目录。非交互执行也会复制，目标文件已存在时保留原文件。
+如果源码在 `~/kalico`，请传入实际路径。安装器会将三个 CFG 覆盖复制到 `~/printer_data/config`，可用 `--config-dir` 更改路径。内容不同的旧文件先备份到该目录下的 `.filament-force-backup-*/`，扩展名为 `.bak`。重启前请从备份合并传感器、去皮参考值、模型开关和其他实机参数。
 
-复制的是全功能示例，已启用在线 Z 补偿、自动浮空诊断和自动恢复。按[配置手册](CONFIGURATION.zh-CN.md)填写实测参数并验证后再加载。只开基础监控时，省略 Z 补偿和诊断两个可选段。配置就绪后，在生效的 `printer.cfg` 加入下列 include，再在空闲时重启。
+主文件必选，默认关闭学习、统计判堵、断料和模型持久化。按需取消下面的注释以启用在线 Z 补偿、浮空诊断或两者。诊断默认手动执行，自动恢复关闭。安装器不改 `printer.cfg`。请移除旧整套配置的引用，避免通配符意外启用可选段。
 
 ```ini
 [include filament_force.cfg]
+# [include filament_force_z_adjust.cfg]
+# [include filament_force_diagnostic.cfg]
 ```
 
 ## 检查插件是否已加载

@@ -11,7 +11,7 @@ Find a complete INI block for each stage, followed by option definitions. The sa
 - [G-code macros](#g-code-macros)
 - [Command reference](#command-reference)
 
-The [full-feature example](../filament_force.cfg) enables both optional sections, automatic diagnosis and resume. Values labeled as measured are machine-specific. Force uses calibrated gram-force equivalents (gf), and E distance and speed describe filament feed.
+Include the [base configuration](../filament_force.cfg) first. Add [Z adjustment](../filament_force_z_adjust.cfg) and [free-air diagnosis](../filament_force_diagnostic.cfg) independently. Automatic diagnosis and resume are off in the diagnostic file. Values labeled as measured are machine-specific. Force uses calibrated gram-force equivalents (gf), and E distance and speed describe filament feed.
 
 ## [filament_force]
 
@@ -42,7 +42,9 @@ baseline_time: 0.15
 # Continuous qualified hard-force exceedance duration.
 jam_dwell_s: 0.15
 # Enable statistical HIGH trip; hard threshold remains independent.
+model_learning: True
 sigma_jam: True
+runout_detection: True
 # Statistical scoring strategy.
 statistical_strategy: statistical_force
 # Multiplier for upper statistical band.
@@ -141,6 +143,8 @@ At printing temperature with the unloaded nozzle clear and motion settled, run `
 
 - `oh_shit_force` Absolute force limit; validate safe value on hardware; avoid duplicate SAVE_CONFIG key. Default `4000.0`. Units and limits: g; >0.
 - `jam_dwell_s` Continuous qualified hard-force exceedance duration. Default `0.15`. Units and limits: s; >0.
+- `model_learning` controls updates to speed and global histories. Default `True`. Existing references can still be scored. To start without restored references, also disable `model_persistence` and restart.
+- `runout_detection` controls statistical LOW trips. Default `True`. Low force still informs learning and recovery quality checks.
 - `sigma_jam` Enable statistical HIGH trip; hard threshold remains independent. Default `True`. Units and limits: bool.
 - `statistical_strategy` Statistical scoring strategy. Default `statistical_force`. Units and limits: detector name.
 - `high_sigma` Multiplier for upper statistical band. Default `4.0`. Units and limits: ratio; >0.
@@ -407,7 +411,7 @@ FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 | SET group | Arguments |
 |---|---|
 | Monitoring and logs | `ENABLE`, `DEBUG_LOG`, `QUIET` |
-| Detection and windows | `OH_SHIT_FORCE`, `SIGMA_JAM`, `HIGH_SIGMA`, `MIN_DELTA_G`, `CONFIRM_WINDOWS`, `RECOVER_WINDOWS`, `DROP_RATIO`, `RUNOUT_MAX_LEVEL_G`, `DETECTION_LENGTH`, `MIN_E_SPEED`, `IDLE_RESET_S`, `MIN_LEARN_S` |
+| Detection and windows | `OH_SHIT_FORCE`, `MODEL_LEARNING`, `SIGMA_JAM`, `RUNOUT_DETECTION`, `HIGH_SIGMA`, `MIN_DELTA_G`, `CONFIRM_WINDOWS`, `RECOVER_WINDOWS`, `DROP_RATIO`, `RUNOUT_MAX_LEVEL_G`, `DETECTION_LENGTH`, `MIN_E_SPEED`, `IDLE_RESET_S`, `MIN_LEARN_S` |
 | Model | `SPEED_BINS`, `HISTORY_N`, `MIN_LEARN_WINDOWS` |
 | Active presence check | `PROBE_SPIKE_G`, `PROBE_RETRACT_MM`, `PROBE_EXTRA_PRIME_MM`, `PROBE_FEEDRATE` |
 

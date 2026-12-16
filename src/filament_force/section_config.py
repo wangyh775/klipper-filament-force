@@ -93,4 +93,5 @@ def primary_statistical(host: Any) -> StatisticalConfig:
     return StatisticalConfig(high_sigma=host.high_sigma, min_delta_g=host.min_delta_g,
         confirm_windows=host.confirm_windows, recover_windows=host.recover_windows,
         drop_ratio=host.drop_ratio, runout_max_level_g=host.runout_max_level_g,
-        trip_high=host.sigma_jam, max_gap_s=host.confirm_max_gap_s)
+        trip_high=host.sigma_jam, trip_low=host.runout_detection,
+        model_learning=host.model_learning, max_gap_s=host.confirm_max_gap_s)

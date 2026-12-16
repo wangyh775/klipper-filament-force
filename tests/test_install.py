@@ -11,15 +11,6 @@ _spec = importlib.util.spec_from_file_location("ff_install", ROOT / "install.py"
 assert _spec is not None and _spec.loader is not None
 _install = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_install)
-copy_example_cfg = _install.copy_example_cfg
-
-
-def test_copy_example_cfg_writes_missing_dest(tmp_path: Path) -> None:
-    src = tmp_path / "filament_force.cfg"
-    src.write_text("ok\n")
-    dest = tmp_path / "config" / "filament_force.cfg"
-    assert copy_example_cfg(src, dest) is True
-    assert dest.read_text() == "ok\n"
 
 
 def test_example_cfg_does_not_set_oh_shit_force() -> None:
@@ -29,18 +20,37 @@ def test_example_cfg_does_not_set_oh_shit_force() -> None:
             raise AssertionError("oh_shit_force in the include fights SAVE_CONFIG")
 
 
-def test_copy_example_cfg_does_not_overwrite(tmp_path: Path) -> None:
-    src = tmp_path / "filament_force.cfg"
-    src.write_text("new\n")
-    dest = tmp_path / "filament_force.cfg.dest"
-    dest.write_text("mine\n")
-    assert copy_example_cfg(src, dest) is False
-    assert dest.read_text() == "mine\n"
+def test_install_configs_overwrites_with_backups(tmp_path):
+    dest = tmp_path / "config"
+    dest.mkdir()
+    names = ("filament_force.cfg", "filament_force_z_adjust.cfg",
+             "filament_force_diagnostic.cfg")
+    for name in (*names, "printer.cfg", "filament_force_model.json"):
+        (dest / name).write_text(name)
+    _install.install_configs(ROOT, dest)
+    _install.install_configs(ROOT, dest)
+    backup, = dest.glob(".filament-force-backup-*")
+    for name in names:
+        assert (dest / name).read_bytes() == (ROOT / name).read_bytes()
+        assert (backup / (name + ".bak")).read_text() == name
+    for name in ("printer.cfg", "filament_force_model.json"):
+        assert (dest / name).read_text() == name
 
 
-def test_copy_example_cfg_can_retry_an_interrupted_write(tmp_path, monkeypatch) -> None:
-    src = tmp_path / "filament_force.cfg"
-    src.write_bytes(b"[filament_force]\n")
+def test_install_configs_stages_all_files_before_overwrite(tmp_path):
+    dest = tmp_path / "config"
+    dest.mkdir()
+    base = dest / "filament_force.cfg"
+    base.write_text("my calibration")
+    for name in _install.CONFIG_FILES[:-1]:
+        (tmp_path / name).write_text("replacement")
+    with pytest.raises(FileNotFoundError):
+        _install.install_configs(tmp_path, dest)
+    assert base.read_text() == "my calibration"
+    assert list(dest.iterdir()) == [base]
+
+
+def test_install_configs_can_retry_an_interrupted_write(tmp_path, monkeypatch) -> None:
     dest = tmp_path / "config" / "filament_force.cfg"
     open_path = Path.open
 
@@ -60,27 +70,26 @@ def test_copy_example_cfg_can_retry_an_interrupted_write(tmp_path, monkeypatch) 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "open", fail_write)
         with pytest.raises(OSError, match="disk full"):
-            copy_example_cfg(src, dest)
+            _install.install_configs(ROOT, dest.parent)
 
     assert list(dest.parent.iterdir()) == []
-    assert copy_example_cfg(src, dest) is True
-    assert dest.read_bytes() == src.read_bytes()
+    _install.install_configs(ROOT, dest.parent)
+    assert dest.read_bytes() == (ROOT / dest.name).read_bytes()
 
 
-def test_copy_example_cfg_preserves_a_config_created_during_staging(tmp_path, monkeypatch) -> None:
-    src = tmp_path / "example.cfg"
-    src.write_bytes(b"example")
+def test_install_configs_preserves_a_config_created_during_staging(tmp_path, monkeypatch) -> None:
     dest = tmp_path / "config" / "filament_force.cfg"
     write_bytes = Path.write_bytes
 
     def create_competing_config(path, contents):
         written = write_bytes(path, contents)
-        with dest.open("xb") as competing:
-            competing.write(b"printer config")
+        if path.name == dest.name:
+            dest.write_text("printer config")
         return written
 
     monkeypatch.setattr(Path, "write_bytes", create_competing_config)
-    assert copy_example_cfg(src, dest) is False
+    with pytest.raises(RuntimeError, match="changed during install"):
+        _install.install_configs(ROOT, dest.parent)
     assert dest.read_bytes() == b"printer config"
     assert list(dest.parent.iterdir()) == [dest]
 
@@ -91,8 +100,8 @@ def test_cli_copies_to_selected_config_dir_without_prompting(tmp_path, monkeypat
     monkeypatch.setattr(_install, "install", lambda *_: None)
     monkeypatch.setattr(_install, "prompt_restart_klipper", lambda: None)
     _install.main()
-    assert (tmp_path / "config" / "filament_force.cfg").read_bytes() == (
-        ROOT / "filament_force.cfg").read_bytes()
+    for name in _install.CONFIG_FILES:
+        assert (tmp_path / "config" / name).read_bytes() == (ROOT / name).read_bytes()
 
 
 def test_optional_moonraker_component_install(tmp_path: Path) -> None:

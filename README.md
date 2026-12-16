@@ -54,7 +54,9 @@ The hard-force and statistical detection paths converge on a shared fault lifecy
 │   │   ├── protection_controller.py
 │   │   └── ...                   # Policies, state, persistence and helpers
 │   └── filament_force_events.py  # Optional Moonraker event component
-├── filament_force.cfg            # Klipper example configuration and hooks
+├── filament_force.cfg
+├── filament_force_z_adjust.cfg
+├── filament_force_diagnostic.cfg
 ├── install.py                    # Installer
 ├── install.sh                    # Shell entrypoint
 ├── docs/
@@ -110,11 +112,13 @@ cd klipper-filament-force
 ./install.sh ~/klipper
 ```
 
-Use `~/kalico` if that is the firmware checkout. The installer copies the example to `~/printer_data/config/filament_force.cfg` when the destination is absent. Use `--config-dir` for a different path.
+Pass `~/kalico` for a Kalico checkout. Each install overwrites three CFG files in `~/printer_data/config` or the path selected with `--config-dir`. Changed originals are backed up as `.bak` files under `.filament-force-backup-*/` in that directory. Restore sensor settings, tare reference, model switches and other machine values before restarting.
 
 ### 2. Load base monitoring
 
-For a fresh setup, replace the copied full-feature example with the base section below. Merge with existing machine settings if present, with one definition of this section. Use the name of your calibrated force sensor.
+The required base file disables learning, statistical jam detection, runout and persistence by default. Uncomment either or both optional includes for online Z adjustment and manual free-air diagnosis. Automatic resume is off. The installer leaves `printer.cfg` untouched. Remove old profile includes and avoid wildcards that enable optional sections.
+
+Edit the key fields below and retain the remaining settings. Merge with existing machine settings if present, with one definition of this section. Use the name of your calibrated force sensor.
 
 ```ini
 # filament_force.cfg
@@ -122,6 +126,10 @@ For a fresh setup, replace the copied full-feature example with the base section
 sensor: load_cell_probe
 extruder: extruder
 continuous_detection: True
+model_learning: False
+sigma_jam: False
+runout_detection: False
+model_persistence: False
 # tare_reference_g: <signed force measured below>
 ```
 
@@ -129,6 +137,8 @@ Add the include to the active `printer.cfg`:
 
 ```ini
 [include filament_force.cfg]
+# [include filament_force_z_adjust.cfg]
+# [include filament_force_diagnostic.cfg]
 ```
 
 Restart Klipper while idle and run `FILAMENT_FORCE_QUERY`. Check sensor readiness. The idle printer may show `armed=no`.
@@ -168,7 +178,7 @@ Look for `software tare locked` in the console. See [tare troubleshooting](docs/
 
 #### Report layer numbers from OrcaSlicer
 
-Learning starts at layer 2 by default and needs a reported layer number. In the active printer preset, add this line under **Machine G-code → Layer change G-code** (`layer_change_gcode`). Keep existing layer actions. Skip this step if a macro already reports each layer starting at 1.
+The basic profile does not learn. When enabled, learning starts at layer 2 by default and needs a reported layer number. In the active printer preset, add this line under **Machine G-code → Layer change G-code** (`layer_change_gcode`). Keep existing layer actions. Skip this step if a macro already reports each layer starting at 1.
 
 ```gcode
 SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}
