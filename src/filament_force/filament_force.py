@@ -462,6 +462,7 @@ class FilamentForce:
         self._primary_statistical: dict[int, ConfiguredWindowStrategy] = {}
         self._triggering: bool = False
         self._poll_timer: Any | None = None
+        self._preflight_active = False
         self._client_attached: bool = False
         self._last_level_g: float = 0.0
         self._last_e_speed: float = 0.0
@@ -701,6 +702,9 @@ class FilamentForce:
             self.actions.clear_pending()
 
     def _arm(self) -> None:
+        # idle_timeout:printing also fires for homing and mesh moves.
+        if not self.enabled or not self._force_ref_locked:
+            return
         # G1 E from CHECK_SPIKE / CAL_OH_SHIT trips idle_timeout:printing.
         # Arming here would abort the routine that caused the motion.
         if self._cal.active or self._spike.active or self._diag.active:
@@ -736,6 +740,15 @@ class FilamentForce:
             self.reactor.update_timer(self._poll_timer, self.reactor.NEVER)
 
     def _force_client(self, msg: object) -> bool:
+        # Kalico drops a callback when it returns False. Keep the registration
+        # flag until that batch so a rapid restart cannot subscribe twice.
+        if not (self._armed or self._preflight_active or self._tare_capture is not None
+                or self._resume_capture is not None or self._diag.active
+                or self._spike.active or self._cal.active
+                or getattr(self, "_continuous_diag", None) is not None
+                or (self.enabled and self._force_ref_locked and self._tare_job is not None)):
+            self._client_attached = False
+            return False
         now = self.reactor.monotonic()
         samples = force_signal.iter_load_cell_samples(msg)
         clock = self._estimated_print_time

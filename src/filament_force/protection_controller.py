@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
 def _unlock_baseline(self: FilamentForce) -> None:
     """Invalidate the tare and the signal state that used it."""
+    if getattr(self, "_armed", False):
+        self._disarm()
+    self._watchdog_started = None
     self._force_ref = 0.0
     self._force_ref_locked = False
     self._last_force_sample_time = None
@@ -78,6 +81,9 @@ def _protection_watchdog(self: FilamentForce, eventtime: float) -> float:
         reason = "unresolved previous Z compensation"
     elif self.actions.pending_recheck:
         reason = "unacknowledged fault pause or bypassed resume"
+    elif not self._force_ref_locked:
+        # The probe owns the stream until hot tare. Keep Z and fault guards live.
+        self._watchdog_started = None
     elif self._sample_health.stale(eventtime, self._watchdog_started, self.sensor_timeout_s):
         reason = "load cell stream stale"
     if reason and queue_protection(self, eventtime, reason):
