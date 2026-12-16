@@ -460,7 +460,7 @@ FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 | `FILAMENT_FORCE_TEST_RUNOUT RETRACT=<mm> TEMP=<°C> [SPEED=4.0] [RETRACT_SPEED=30.0]` | 监督断料测试。需要监控开启、传感器可用和有效热态去皮。等待目标温度后执行回抽和正向进给。两种速度均用 mm/s。空闲测试通过控制台报告。 |
 | `FILAMENT_FORCE_CAL_OH_SHIT [MAX_TEMP=50] [EXTRUDE=8] [SPEED=2] [MARGIN=0.5] [APPLY=1]` | 冷挤出硬力标定。温度用 °C，距离用 mm，速度用 mm/s，`MARGIN` 范围为 `0 < 值 ≤ 1`。`APPLY=0` 仍执行测量运动，只返回建议。接受并应用的阈值由 `SAVE_CONFIG` 保存。 |
 
-冷挤出标定适用于已确认安全载荷的机构，过程会临时允许冷挤出。阈值建议为测得峰值乘 `MARGIN`，峰值和建议值均高于现阈值时才接受。普通启用流程先验证称重标定、热态基准与已知安全力限；更详细的条件见[标定与误判处理](USER_GUIDE.zh-CN.md#高级标定与误判处理)。
+冷挤出标定适用于已确认安全载荷的机构，过程会临时允许冷挤出。阈值建议为测得峰值乘 `MARGIN`，有效的有限正值建议可低于、等于或高于现阈值；应用前须确认正常挤出力与机构安全载荷。普通启用流程先验证称重标定、热态基准与已知安全力限；更详细的条件见[标定与误判处理](USER_GUIDE.zh-CN.md#高级标定与误判处理)。
 
 ### 相关 Klipper 命令
 

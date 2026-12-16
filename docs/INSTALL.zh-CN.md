@@ -33,7 +33,7 @@ cd klipper-filament-force
 
 在空闲状态重启 Klipper 后，控制台运行 `FILAMENT_FORCE_QUERY`。确认查询可用且传感器就绪，再按[用户手册](USER_GUIDE.zh-CN.md)完成首次去皮与试打。
 
-**首次打印前必做** — 传感器就绪后，还需按[快速开始第 3、4 步](../README.zh-CN.md#快速开始)测量热态空载参考力，将有符号读数写入 `tare_reference_g`，保存并重启，再将每次去皮命令加入 `PRINT_START`。
+**首次打印前必做** — 传感器就绪后，还需按[快速开始第 3、4 步](../README.zh-CN.md#快速开始)确认实机绝对力阈值 `oh_shit_force`，测量热态空载参考力，将有符号读数写入 `tare_reference_g`，保存并重启，再将每次去皮命令加入 `PRINT_START`。
 
 ## 可选 Moonraker 通知组件
 

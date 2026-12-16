@@ -130,6 +130,7 @@ model_learning: False
 sigma_jam: False
 runout_detection: False
 model_persistence: False
+# oh_shit_force: <verified positive machine threshold, gf>
 # tare_reference_g: <signed force measured below>
 ```
 
@@ -143,7 +144,23 @@ Add the include to the active `printer.cfg`:
 
 Restart Klipper while idle and run `FILAMENT_FORCE_QUERY`. Check sensor readiness. The idle printer may show `armed=no`.
 
-### 3. Calibrate the hot unloaded reference before the first print (required)
+### 3. Complete machine calibration before the first print
+
+#### 3.1 Verify the absolute jam force threshold (required)
+
+`oh_shit_force` is the positive force limit relative to the tare zero (gf). It operates independently of statistical detection in the base profile. The 4000 gf default is not a universal calibrated value. Before printing, confirm a machine-specific limit above normal extrusion force and below the safe load of the mechanism and load cell. A previously verified value can be entered directly in `[filament_force]`.
+
+If the machine can safely withstand cold-extrusion loads, the existing calibration command can be used outside a print job under local supervision. Confirm filament is loaded correctly, the nozzle is clear, and the entire extrusion move and possible load are safe. Defaults are illustrative; use manual configuration if safe cold extrusion cannot be confirmed.
+
+```gcode
+FILAMENT_FORCE_CAL_OH_SHIT APPLY=0
+```
+
+This turns off the hotend, waits for cooling and temporarily permits cold extrusion. Even `APPLY=0` physically moves the extruder. Defaults are `MAX_TEMP=50`, `EXTRUDE=8` mm, `SPEED=2` mm/s and `MARGIN=0.5`. The proposed threshold is the measured peak times MARGIN and may be below, equal to or above the previous threshold. After verifying the proposal against normal extrusion and safe load, enter the positive value as `oh_shit_force` in `filament_force.cfg`, save and restart.
+
+With `APPLY=1` (the command default), a valid proposal is applied and registered for `SAVE_CONFIG`; do not duplicate the saved setting in an include file. Do not repeat cold extrusion when a verified threshold is already available. After restarting, run `FILAMENT_FORCE_QUERY` to check the effective `oh_shit_force`. See the [configuration reference](docs/CONFIGURATION.md) for command parameters.
+
+#### 3.2 Calibrate the hot unloaded reference (required)
 
 **Complete this step before starting a job.** `sensor=load_cell_probe:ready` only confirms sensor availability. The example leaves `tare_reference_g` commented out. Without it the job stops at tare.
 

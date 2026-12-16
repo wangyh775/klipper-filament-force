@@ -130,6 +130,7 @@ model_learning: False
 sigma_jam: False
 runout_detection: False
 model_persistence: False
+# oh_shit_force: <实机确认的正值，gf>
 # tare_reference_g: <下一步测得的有符号力值>
 ```
 
@@ -143,7 +144,23 @@ model_persistence: False
 
 空闲时重启 Klipper，打开控制台执行 `FILAMENT_FORCE_QUERY`，检查传感器就绪。待机时 `armed=no` 是正常状态。
 
-### 3. 首次打印前标定热态空载参考力（必填）
+### 3. 首次打印前完成实机标定
+
+#### 3.1 确定绝对力堵头阈值（必需确认）
+
+`oh_shit_force` 是相对去皮零点的绝对力阈值（gf，正值），基础配置下即使关闭统计检测也独立运行。默认 4000 gf 不是通用实机标定值。首次打印前，根据正常挤出力和机构、传感器允许的安全载荷确认阈值；可直接在 `[filament_force]` 中填写已验证的实机值。
+
+如机构允许冷挤出高载荷，可在打印任务外、现场监督下使用现有标定命令。先确认耗材已正确装载、喷嘴浮空、整段挤出运动及其可能产生的载荷均在安全范围内。默认参数仅供参考；不能确认安全时采用手动设置，不执行冷挤出。
+
+```gcode
+FILAMENT_FORCE_CAL_OH_SHIT APPLY=0
+```
+
+该命令会关闭热端加热、等待温度下降并临时允许冷挤出，即使 `APPLY=0` 也会真实移动挤出机。默认 `MAX_TEMP=50`、`EXTRUDE=8` mm、`SPEED=2` mm/s、`MARGIN=0.5`。建议阈值 = 实测峰值 × MARGIN，可低于、等于或高于旧阈值。确认建议值高于正常挤出力且低于允许的安全载荷后，将该正值写入 `filament_force.cfg` 的 `oh_shit_force`，保存并重启。
+
+若选择 `APPLY=1`（默认），命令会直接应用测得的有效建议并登记配置变更，可用 `SAVE_CONFIG` 保存；此时不要在 include 文件中重复定义该参数。已有经过验证的阈值不必重复冷挤出。重启后运行 `FILAMENT_FORCE_QUERY` 核对实际生效的 `oh_shit_force`。参数详见[配置参考](docs/CONFIGURATION.zh-CN.md#主动检查测试和标定)。
+
+#### 3.2 标定热态空载参考力（必填）
 
 **先完成这一步再启动打印。** `sensor=load_cell_probe:ready` 只说明传感器已就绪。示例中的 `tare_reference_g` 默认被注释，缺少它时打印会在去皮处中断。
 
