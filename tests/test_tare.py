@@ -90,6 +90,8 @@ def host(monkeypatch: pytest.MonkeyPatch) -> FilamentForce:
     monitor.tare_reference_g = -2000.
     monitor.tare_reference_tolerance_g = monitor.baseline_max_span_g = 100.
     monitor.window_max_sample_gap_s = .05
+    monitor.sensor_timeout_s = 2.
+    monitor._protection_queued = False
     monitor.sample_max_age_s = 1.
     monitor.oh_shit_force = 4000.
     monitor.jam_dwell_s = .15
@@ -165,3 +167,44 @@ def test_check_reports_unloaded_reference_without_locking(host: FilamentForce) -
     gcmd.respond_info.assert_called_once_with(
         "filament_force: measured unloaded reference -2000.000g (CHECK=1)")
     assert not host._force_ref_locked
+
+
+def test_preflight_rejects_stalled_stream_before_heat_wait(host: FilamentForce) -> None:
+    reactor = cast(Mock, host.reactor)
+    reactor.pause.side_effect = lambda deadline: setattr(reactor.monotonic, "return_value", deadline)
+    host._sample_health.note(9.99, 9.99)
+    with pytest.raises(RuntimeError, match="no new load cell samples"):
+        host.cmd_FILAMENT_FORCE_PREFLIGHT(command())
+    assert reactor.monotonic() == 11.
+    assert not host._force_ref_locked
+    cast(Mock, host.gcode).run_script_from_command.assert_not_called()
+
+
+def test_preflight_initializes_missing_total_without_seeking(host: FilamentForce, monkeypatch):
+    import os
+    stats = host.printer.lookup_object("print_stats")
+    sd = Mock()
+    monkeypatch.setattr(os, "pread", Mock(return_value=b"; total layer number: 102\r\n"), raising=False)
+    monkeypatch.setattr(host.printer, "lookup_object", lambda name, default=None: (
+        {"virtual_sdcard": sd, "print_stats": stats}.get(name, default)))
+    def batch(now):
+        cast(Mock, host.reactor).monotonic.return_value = now
+        host._sample_health.note(now, now)
+    cast(Mock, host.reactor).pause.side_effect = batch
+    host.cmd_FILAMENT_FORCE_PREFLIGHT(command())
+    stats.info_total_layer = 111
+    host.cmd_FILAMENT_FORCE_PREFLIGHT(command())
+    cast(Mock, host.gcode).run_script_from_command.assert_called_once_with(
+        "SET_PRINT_STATS_INFO TOTAL_LAYER=102")
+    cast(Mock, host._load_cell).add_client.assert_called_once()
+    sd.current_file.seek.assert_not_called()
+    assert not host._force_ref_locked
+
+
+def test_stale_after_tare_blocks_first_extrusion(host: FilamentForce) -> None:
+    guard = PrintExtrusionGuard(host)
+    host._force_ref_locked = True
+    host._sample_health.note(7., 7.)
+    with pytest.raises(RuntimeError, match="fresh force"):
+        guard.move([0., 0., 1., 1.], 1.)
+    guard.downstream.move.assert_not_called()

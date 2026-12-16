@@ -81,6 +81,7 @@ window_max_sample_gap_s: 0.05
 sample_max_age_s: 1.0
 # 称重数据断流多久后触发保护，单位 s
 sensor_timeout_s: 2.0
+protection_pause_timeout_s: 2.0
 
 # E 轴进给速度分组的边界，单位 mm/s
 speed_bins: 1.0, 2.0, 4.0, 7.0
@@ -169,6 +170,7 @@ z_ownership_file: ~/printer_data/config/filament_force_z_ownership.json
 - `window_min_samples` 有效窗口所需的最小样本数，至少为 2。默认 `5`。
 - `window_max_sample_gap_s` 相邻采样的最大允许间隔，单位 s，取正值。超出此值时也会中断绝对力超限的持续计时。默认 `0.05`。
 - `sample_max_age_s` 相对 MCU 估计打印时间的最大样本时延，单位 s，取正值。默认 `1.0`。
+- `protection_pause_timeout_s` 从请求保护暂停到升级停机的时限，正秒数，省略时沿用 `sensor_timeout_s`。
 - `sensor_timeout_s` 断流看门狗时限，单位 s，取正值。超时触发保护流程。默认 `2.0`。
 
 [保护流程](JAM_DETECTION.zh-CN.md#独立保护)说明了断流、采样失效和保护升级的条件。
@@ -466,6 +468,7 @@ FILAMENT_FORCE_SET DEBUG_LOG=1 QUIET=0
 
 | 命令 | 在本插件中的用途 |
 |---|---|
+| `FILAMENT_FORCE_PREFLIGHT` | 在加热等待前检查新采样；仅在总层数缺失时尝试读取 OrcaSlicer 文件头。 |
 | `SET_PRINT_STATS_INFO CURRENT_LAYER=<n>` | 由切片器在换层时上报当前层号，保持第 1 层从 `1` 开始。层号参与在线 Z 补偿、模型学习和自动恢复。 |
 | `M400` | 等待当前排队运动完成。确认浮空间隙前需要等待对应停车动作完成。 |
 | `PAUSE` / `RESUME [VELOCITY=<mm/s>]` | 普通暂停沿用现有宏。有待复查故障时，`RESUME` 先执行插件检查，并把可选的 `VELOCITY` 传给恢复动作。该动作可调用 `RESUME` 执行原有恢复宏。界面按钮应绑定 `RESUME`，直接调用改名后的底层命令会绕过检查。 |

@@ -6,6 +6,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
+from filament_force.context import LayerTimeline
 from filament_force.fault_controller import install_resume_router
 
 from filament_force.filament_force import FilamentForce, OhShitCal
@@ -144,6 +145,7 @@ def test_both_detectors_pause_then_invoke_preparation(
     assert "FILAMENT_FORCE_QUERY" in hint
     assert "FILAMENT_FORCE_RESUME" in hint
     assert "use RESUME" in hint
+    assert "FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=1" in hint
     assert gcode.run_script_from_command.call_args_list == [
         call("FILAMENT_FORCE_PAUSE_ACTION REASON=jam\nM400"),
         call("FILAMENT_FORCE_JAM_ACTION TOOL=0 FORCE_G=700.000 TARGET=400.00 FIRST_LAYER=1"
@@ -421,11 +423,13 @@ def test_protection_escalates_if_pause_callback_cannot_acquire_mutex(monitor: Fi
     monitor._force_ref_locked = True
     monitor._recovery.state = RecoveryState.RESUMING
     monitor._protection_watchdog(3.0)
-    monitor._protection_watchdog(4.9)
+    monitor.protection_pause_timeout_s = 2.5
+    monitor._protection_watchdog(5.1)
     cast(Mock, monitor.printer).invoke_shutdown.assert_not_called()
-    monitor._protection_watchdog(5.0)
+    monitor._protection_watchdog(5.5)
     monitor._protection_watchdog(6.0)
-    cast(Mock, monitor.printer).invoke_shutdown.assert_called_once()
+    cast(Mock, monitor.printer).invoke_shutdown.assert_called_once_with(
+        "filament_force: protection pause deadline exceeded (load cell stream stale)")
 
 
 def test_diagnostic_shutdown_is_latched_and_mutex_free(monitor: FilamentForce) -> None:
@@ -881,3 +885,79 @@ def test_diagnostic_command_uses_final_tail_before_recovery(
     assert event.kwargs["reference_compatible"] is should_resume
     assert resume.called is should_resume
     assert monitor._continuous_diag is None
+
+@pytest.mark.parametrize("end", [0, 1, 3])
+def test_ignore_early_jam(monitor: FilamentForce, stats: Mock, gcode: Mock, end: int) -> None:
+    monitor._layers = layers = LayerTimeline()
+    layers.mark(1, lambda cb: cb(1.))
+    monitor._protection_queued = False
+    monitor._protection_fault = ""
+    cmd = Mock()
+    cmd.error.side_effect = ValueError
+    cmd.get_int.return_value = 3
+    with pytest.raises(ValueError):
+        monitor.cmd_FILAMENT_FORCE_IGNORE_JAM(cmd)
+    configure_action(monitor)
+    gcode.run_script_from_command.side_effect = lambda _: stats.get_status.configure_mock(
+        return_value={"state": "paused"})
+    monitor._trip(TripKind.JAM, "4100g", source="hard", force_g=4100.)
+    gcode.run_script_from_command.reset_mock()
+    for reason in ("protection", "runout"):
+        monitor.actions.pending_reason = reason
+        with pytest.raises(ValueError):
+            monitor.cmd_FILAMENT_FORCE_IGNORE_JAM(cmd)
+    monitor.actions.pending_reason = "jam"
+    monitor._incident_layer = None
+    with pytest.raises(ValueError):
+        monitor.cmd_FILAMENT_FORCE_IGNORE_JAM(cmd)
+    monitor._incident_layer = 1
+    monitor.cmd_FILAMENT_FORCE_IGNORE_JAM(cmd)
+    cmd.get_int.assert_called_with("UNTIL_LAYER", minval=0, maxval=3)
+    assert monitor.actions.pending_recheck and monitor._pause_context.owned
+    gcode.run_script_from_command.assert_not_called()
+    assert layers.ignore_jam(1, 0) and not layers.ignore_jam(1, 1)
+    assert not layers.ignore_jam(None, 0)
+    cmd.get_int.return_value = end
+    monitor.cmd_FILAMENT_FORCE_IGNORE_JAM(cmd)
+    assert layers.ignore_jam(1, 0) == bool(end)
+    layers.mark(2, lambda cb: cb(2.))
+    assert layers.ignore_jam(2, 0) == (end == 3)
+    layers.mark(4, lambda cb: cb(4.))
+    assert not layers.ignore_sample(4., 0)
+    assert layers.ignore_until == 0
+    layers.ignore_until = 3
+    layers.clear()
+    assert layers.ignore_until == 0
+
+
+@pytest.mark.parametrize("end", [1, 3])
+def test_ignore_jam_skips_overload_until_executed_boundary(monitor: FilamentForce, end: int) -> None:
+    from filament_force.protection_controller import observe_hard_force
+    from filament_force.signal_core import Sample
+
+    monitor._layers = layers = LayerTimeline()
+    layers.mark(1, lambda cb: cb(1.))
+    layers.ignore_until, layers.ignore_tool = end, 0
+    layers.mark(end + 1, lambda cb: cb(1.48))
+    monitor._force_ref_locked = monitor._seen_forward_e = True
+    monitor._force_ref = 0.
+    monitor._spike.active = False
+    monitor._jam_above_since = None
+    monitor._last_bin = 0
+    monitor.oh_shit_force = 4000.
+    monitor.jam_dwell_s = .15
+    monitor.window_max_sample_gap_s = .05
+    callback = cast(Mock, monitor.reactor).register_callback
+    for i in range(8):
+        observe_hard_force(monitor, Sample(1. + i * .04, 4200.))
+    callback.assert_not_called()
+    for t in (1.32, 1.36, 1.40, 1.44):
+        observe_hard_force(monitor, Sample(t, 4200.))
+    assert monitor._jam_above_since is None
+    assert layers.ignore_until == end
+    for t in (1.48, 1.52, 1.56, 1.60):
+        observe_hard_force(monitor, Sample(t, 4200.))
+    assert layers.ignore_until == 0
+    callback.assert_not_called()
+    observe_hard_force(monitor, Sample(1.64, 4200.))
+    callback.assert_called_once()
