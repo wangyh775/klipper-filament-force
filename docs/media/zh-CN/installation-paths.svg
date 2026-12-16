@@ -12,8 +12,8 @@
 <text x="61" y="114" font-size="24" fill="#185c92" text-anchor="middle" font-weight="700">1</text>
 <path d="M69 128V188" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <rect x="100" y="178" width="633" height="83" rx="7" fill="#edf5fc" stroke="#185c92" stroke-width="1.6"/>
-<text x="114" y="204" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">复制示例配置</text>
-<text x="114" y="226" font-size="17" fill="#475569" text-anchor="start">默认使用 ~/printer_data/config。保留已有的 filament_force.cfg。</text>
+<text x="114" y="204" font-size="20" fill="#185c92" text-anchor="start" font-weight="700">备份旧参数并覆盖三个配置文件</text>
+<text x="114" y="226" font-size="17" fill="#475569" text-anchor="start">默认目录 ~/printer_data/config。重启前合并实机参数。</text>
 <text x="61" y="217" font-size="24" fill="#185c92" text-anchor="middle" font-weight="700">2</text>
 <path d="M69 231V291" fill="none" stroke="#587083" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <rect x="100" y="281" width="633" height="83" rx="7" fill="#edf7ef" stroke="#15803d" stroke-width="1.6"/>

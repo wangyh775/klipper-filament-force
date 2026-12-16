@@ -15,13 +15,17 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 # Package directory -> klippy/extras/filament_force
 PACKAGE_NAME = "filament_force"
 # Previous tool_state install used a file shim at extras/filament_force.py
 LEGACY_SHIM = "filament_force.py"
-EXAMPLE_CFG = "filament_force.cfg"
+CONFIG_FILES = (
+    "filament_force.cfg",
+    "filament_force_z_adjust.cfg",
+    "filament_force_diagnostic.cfg",
+)
 PRINTER_CONFIG_DIR = Path.home() / "printer_data" / "config"
 
 
@@ -131,24 +135,38 @@ def install(klipper_dir: Path, repo_dir: Path) -> None:
     print()
 
 
-def copy_example_cfg(src: Path, dest: Path) -> bool:
-    """Copy example cfg if dest is missing. Returns True if copied."""
-    if dest.exists() or dest.is_symlink():
-        return False
-    contents = src.read_bytes()
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=".filament-force-", dir=dest.parent) as directory:
-        staged = Path(directory) / dest.name
-        staged.write_bytes(contents)
-        # Publish the complete file only if the destination is still free.
-        try:
-            if os.name == "nt":
-                staged.rename(dest)  # Windows rename refuses an existing target.
-            else:
-                os.link(staged, dest)
-        except FileExistsError:
-            return False
-    return True
+def install_configs(repo_dir: Path, config_dir: Path) -> None:
+    """Stage the complete set, back up changed originals, then replace each file."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".filament-force-", dir=config_dir) as directory:
+        stage = Path(directory)
+        originals: dict[Path, bytes | None] = {}
+        for name in CONFIG_FILES:
+            dest = config_dir / name
+            if dest.is_symlink() or (dest.exists() and not dest.is_file()):
+                raise ValueError(f"Expected a regular configuration file: {dest}")
+            contents = (repo_dir / name).read_bytes()
+            previous = dest.read_bytes() if dest.exists() else None
+            if previous == contents:
+                continue
+            originals[dest] = previous
+            (stage / name).write_bytes(contents)
+            if previous is not None:
+                shutil.copymode(dest, stage / name)
+
+        if any(data is not None for data in originals.values()):
+            backup = Path(mkdtemp(prefix=".filament-force-backup-", dir=config_dir))
+            print(f"Backing up previous settings in {backup}")
+            for dest, data in originals.items():
+                if data is not None:
+                    (backup / (dest.name + ".bak")).write_bytes(data)
+
+        for dest, previous in originals.items():
+            if dest.is_symlink() or (dest.read_bytes() if dest.exists() else None) != previous:
+                raise RuntimeError(f"Configuration changed during install: {dest}")
+        for dest in originals:
+            (stage / dest.name).replace(dest)
+            print(f"Installed {dest}")
 
 
 def prompt_restart_klipper() -> None:
@@ -197,7 +215,7 @@ def main() -> None:
     parser.add_argument("--moonraker-dir", type=Path, default=None,
                         help="Optionally install the event component into this Moonraker checkout")
     parser.add_argument("--config-dir", type=Path, default=PRINTER_CONFIG_DIR,
-                        help="Printer config directory (default: ~/printer_data/config)")
+                        help="Overwrite three CFGs here with backups (default: ~/printer_data/config)")
     args = parser.parse_args()
 
     repo_dir = Path(__file__).resolve().parent
@@ -211,14 +229,12 @@ def main() -> None:
             parser.error(str(exc))
         print(f"Moonraker component: {link}")
         print("Add [filament_force_events] to moonraker.conf, then restart Moonraker.")
-    config_path = args.config_dir.expanduser() / EXAMPLE_CFG
-    if copy_example_cfg(repo_dir / EXAMPLE_CFG, config_path):
-        print(f"Copied the basic monitoring example to {config_path}")
-    else:
-        print(f"Kept the existing configuration at {config_path}")
-    print("Review or migrate the CFG before including it or restarting Klipper.")
-    print("When ready, add to printer.cfg:")
-    print(f"  [include {EXAMPLE_CFG}]")
+    install_configs(repo_dir, args.config_dir.expanduser())
+    print("Restore machine-specific settings from backup before restarting Klipper.")
+    print("Include the base file in printer.cfg. Uncomment optional stages as needed.")
+    for name in CONFIG_FILES:
+        prefix = "" if name == CONFIG_FILES[0] else "# "
+        print(f"  {prefix}[include {name}]")
     print()
     print("Set the measured tare reference and qualify the enabled stages before printing.")
     print()
