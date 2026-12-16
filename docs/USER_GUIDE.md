@@ -40,6 +40,8 @@ Include the file from the active `printer.cfg`:
 
 Restart Klipper at idle. In Mainsail or Fluidd, run `FILAMENT_FORCE_QUERY` and check that sensing is ready. `armed=no` is expected at idle. For the complete option list, see the [base configuration reference](CONFIGURATION.md#filament_force).
 
+Before printing, verify the machine-specific `oh_shit_force` using [Quick start step 3.1](../README.md#quick-start); the 4000 gf default is not a universal calibrated limit.
+
 ## Hot tare and print G-code
 
 ### Measure the machine reference

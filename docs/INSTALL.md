@@ -33,7 +33,7 @@ The required base file disables learning, statistical jam detection, runout and 
 
 Restart Klipper at idle and run `FILAMENT_FORCE_QUERY`. Check that the command responds and the sensor is ready, then follow the [user guide](USER_GUIDE.md) for tare and the first print.
 
-**Required before printing** — Once the sensor is ready, follow [Quick start steps 3 and 4](../README.md#quick-start). Measure the hot unloaded reference, enter the signed reading in `tare_reference_g`, save and restart, then add per-job tare to `PRINT_START`.
+**Required before printing** — Once the sensor is ready, follow [Quick start steps 3 and 4](../README.md#quick-start). Verify the machine-specific absolute force threshold `oh_shit_force`, measure the hot unloaded reference, enter the signed reading in `tare_reference_g`, save and restart, then add per-job tare to `PRINT_START`.
 
 ## Optional Moonraker notifications
 

@@ -40,6 +40,8 @@ model_profile: default
 
 待机时重启 Klipper，在 Mainsail 或 Fluidd 控制台执行 `FILAMENT_FORCE_QUERY`。传感器应显示就绪。此时尚未开始打印，`armed=no` 是正常的。全部参数和默认值见[配置参考手册](CONFIGURATION.zh-CN.md#filament_force)。
 
+首次打印前还须按[快速开始第 3.1 步](../README.zh-CN.md#快速开始)确认 `oh_shit_force` 实机阈值，不能将默认 4000 gf 视为通用标定值。
+
 ## 热态去皮与打印 G-code
 
 ### 测一次参考值
