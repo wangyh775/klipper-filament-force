@@ -13,8 +13,15 @@ class LayerTimeline:
         self._previous: int | None = None
         self._marked = False
         self._job = 0
+        self.ignore_until = 0
+        self.ignore_tool = -1
+
+    def ignore_jam(self, layer: int | None, tool: int) -> bool:
+        return (layer is not None and 1 <= layer <= self.ignore_until
+                and tool == self.ignore_tool)
 
     def clear(self) -> None:
+        self.ignore_until = 0
         self._job += 1
         self._previous = None
         self._marked = False
@@ -24,6 +31,10 @@ class LayerTimeline:
         current = layer if type(layer) is int and layer > 0 else None
         if self._marked and current == self._previous:
             return
+        # Fail closed even if lookahead has already queued the next layer.
+        if current is None or current > self.ignore_until or (
+                self._previous is not None and current < self._previous):
+            self.ignore_until = 0
         self._marked = True
         self._previous = current
         job = self._job
@@ -65,3 +76,4 @@ class OperatingContext:
     corner_angle: float | None = None
     nozzle_temperature: float | None = None
     learning_allowed: bool = True
+    ignore_jam: bool = False

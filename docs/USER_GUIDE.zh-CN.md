@@ -174,3 +174,14 @@ FILAMENT_FORCE_DIAGNOSE CLEARANCE=1
 | `force outside the calibrated unloaded tare range` | 检查喷嘴接触、耗材残余压力和传感器安装。确认卸载后再复测参考力，避免把持续受力当作零点。 |
 
 `tare_reference_tolerance_g` 限制本次均值与参考力之间的偏差，`baseline_max_span_g` 限制同一采样窗口内的最大值与最小值之差。稳定的外力也可能通过极差检查，因此两项都要核对。
+
+## 前 3 层误报后的人工恢复
+
+仅在插件因堵头暂停、已知层号且确认出料正常时，逐条执行下列命令。第一条不会移动机器。
+
+```gcode
+FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=3
+RESUME
+```
+
+UNTIL_LAYER 可选 1 至 3，包含指定层。仅影响本次任务当前工具。期间暂停统计判堵、学习和已保存模型的验证，保留传感器和断料保护。绝对力阈值不变，持续超限的确认时间增加一个原确认周期，最多增加 0.15 秒。默认由 0.15 秒延至 0.30 秒，持续过载仍会暂停。请全程看护。下一层进入运动队列、层号丢失或回退、任务结束时恢复原设置。用 UNTIL_LAYER=0 提前取消。FILAMENT_FORCE_QUERY 显示 ignore_jam_until_layer。

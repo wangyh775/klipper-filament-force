@@ -233,10 +233,15 @@ def _run_jam_action(self: FilamentForce, tool: int, target: float, force_g: floa
             self._fail_recovery("preparation did not remain paused")
             return
         self._recovery.state = RecoveryState.WAITING_DIAGNOSIS
+        hint = ""
+        if self._incident_layer in (1, 2, 3):
+            hint = (" If extrusion is normal and supervised, "
+                    "FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=3 then RESUME. "
+                    "Sustained overload still pauses.")
         self.gcode.respond_info(
             "filament_force: Jam pause confirmed. Check FILAMENT_FORCE_QUERY. "
             "Wait for any automatic recovery to finish. If still paused, clear the fault and "
-            "use RESUME (or FILAMENT_FORCE_RESUME).")
+            "use RESUME (or FILAMENT_FORCE_RESUME)." + hint)
         if self.diagnostic_enabled and self.diagnostic_auto and self._recovery.clearance:
             self.reactor.register_callback(lambda _t: self._auto_diagnose(generation))
     except Exception:

@@ -171,7 +171,13 @@ def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
         and not self.actions.pending_recheck
     )
     raw = abs(sample.force - self._force_ref)
-    config = AbsoluteForceConfig(self.oh_shit_force, self.jam_dwell_s,
+    dwell = self.jam_dwell_s
+    layers = getattr(self, "_layers", None)
+    if (layers is not None and layers.ignore_until
+            and layers.ignore_jam(layers.at(sample.timestamp), self.active_tool)):
+        # One extra confirmation interval at most. Never raise the force limit.
+        dwell += min(dwell, 0.15)
+    config = AbsoluteForceConfig(self.oh_shit_force, dwell,
                                  self.window_max_sample_gap_s)
     strategy = getattr(self, "_primary_absolute", None)
     if strategy is None:

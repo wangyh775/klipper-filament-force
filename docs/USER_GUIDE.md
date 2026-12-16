@@ -174,3 +174,14 @@ Cold-extrusion force calibration applies substantial load. It is optional and re
 | `force outside the calibrated unloaded tare range` | Check for nozzle contact, residual filament pressure and mounting changes. Verify the mechanism is unloaded before measuring again to avoid zeroing a sustained load. |
 
 `tare_reference_tolerance_g` limits the difference between the sample mean and the reference. `baseline_max_span_g` limits the peak-to-peak variation within one window. A steady external load can pass the span check, so both checks matter.
+
+## Supervised recovery after an early false alarm
+
+After an owned jam pause with a known layer, verify normal flow and enter these commands separately. The first command does not move the printer.
+
+```gcode
+FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=3
+RESUME
+```
+
+UNTIL_LAYER accepts 1 through 3 inclusive for the current tool and job. Statistical jam trips, training and restored model validation pause. Sensor and runout checks remain active. The absolute limit stays unchanged. Its dwell increases by one interval capped at an extra 0.15 s (default 0.15 to 0.30 s). Sustained overload still pauses. Stay with the printer. The override expires when a layer beyond the limit is queued, layer tracking is lost or regresses, or the job ends. Use UNTIL_LAYER=0 to cancel early. FILAMENT_FORCE_QUERY reports ignore_jam_until_layer.

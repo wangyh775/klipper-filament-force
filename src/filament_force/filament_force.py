@@ -542,6 +542,10 @@ class FilamentForce:
             desc="Request a separate filament_force fault pause",
         )
         self.gcode.register_command(
+            "FILAMENT_FORCE_IGNORE_JAM", self.cmd_FILAMENT_FORCE_IGNORE_JAM,
+            desc="Supervised early jam relief through UNTIL_LAYER=1..3 (0 cancels)",
+        )
+        self.gcode.register_command(
             "FILAMENT_FORCE_RESUME",
             self.cmd_FILAMENT_FORCE_RESUME,
             desc=self.cmd_FILAMENT_FORCE_RESUME_help,
@@ -956,6 +960,7 @@ class FilamentForce:
             tool=self.active_tool if self.active_tool >= 0 else -1,
             eventtime=eventtime, extrusion_speed=completed.e_speed,
             short_bead=short_bead, layer=layer,
+            ignore_jam=layers is not None and layers.ignore_jam(layer, self.active_tool),
             learning_allowed=(verifying is None and (layers is None or (
                 layer is not None and layer >= self.learn_from_layer))),
         )
@@ -1102,6 +1107,29 @@ class FilamentForce:
         queue_trip(self, trip_kind, detail, source=source, force_g=raw_g,
                    observation=observation)
         return next_time
+
+    def cmd_FILAMENT_FORCE_IGNORE_JAM(self, gcmd: GCodeCommand) -> None:
+        end = gcmd.get_int("UNTIL_LAYER", minval=0, maxval=3)
+        if end == 0:
+            self._layers.ignore_until = 0
+            gcmd.respond_info("filament_force: normal jam detection restored")
+            return
+        layer = self._layers.queued_layer
+        if (not self.actions.pending_recheck or self.actions.pending_reason != TripKind.JAM.value
+                or not self._pause_context.owned or not self._jam_action_paused()
+                or self.actions.print_stats_state() != "paused"
+                or self.actions.pending_tool != self.active_tool
+                or self._diag.active or self._recovery.state is not RecoveryState.WAITING_DIAGNOSIS
+                or self._protection_queued or self._protection_fault):
+            raise gcmd.error("filament_force: requires an owned early jam pause without other faults")
+        if (layer is None or self._incident_layer is None
+                or not 1 <= self._incident_layer <= layer <= end):
+            raise gcmd.error("filament_force: missing or out-of-range layer")
+        self._layers.ignore_tool = self.active_tool
+        self._layers.ignore_until = end
+        gcmd.respond_info(
+            f"filament_force: through layer {end}, statistical jam and learning off; "
+            "sustained overload still pauses. Check flow, then RESUME.")
 
     def _begin_spike_check(
         self,
@@ -1394,6 +1422,7 @@ class FilamentForce:
             last_z = hist.last_z_score
         return {
             "protection_fault": self._protection_fault,
+            "ignore_jam_until_layer": self._layers.ignore_until,
             "reported_layer": self._layers.queued_layer,
             "protection_pause_timeout_s": self.protection_pause_timeout_s,
             "sensor_last_sample_age_s": self._sample_health.age(self.reactor.monotonic()),
@@ -1673,6 +1702,7 @@ class FilamentForce:
         bins_block = "\n".join(bin_lines)
         gcmd.respond_info(
             "filament_force:\n"
+            f"  ignore_jam_until_layer={self._layers.ignore_until} "
             f"  reported_layer={self._layers.queued_layer} "
             f"  first_layer_z={'on' if self.first_layer.enabled else 'off'}"
             f" adjustments={self.first_layer.adjustments}/{self.first_layer.max_adjustments}"
