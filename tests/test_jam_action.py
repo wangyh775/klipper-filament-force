@@ -145,7 +145,7 @@ def test_both_detectors_pause_then_invoke_preparation(
     assert "FILAMENT_FORCE_QUERY" in hint
     assert "FILAMENT_FORCE_RESUME" in hint
     assert "use RESUME" in hint
-    assert "FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=3" in hint
+    assert "FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=1" in hint
     assert gcode.run_script_from_command.call_args_list == [
         call("FILAMENT_FORCE_PAUSE_ACTION REASON=jam\nM400"),
         call("FILAMENT_FORCE_JAM_ACTION TOOL=0 FORCE_G=700.000 TARGET=400.00 FIRST_LAYER=1"
@@ -923,19 +923,22 @@ def test_ignore_early_jam(monitor: FilamentForce, stats: Mock, gcode: Mock, end:
     layers.mark(2, lambda cb: cb(2.))
     assert layers.ignore_jam(2, 0) == (end == 3)
     layers.mark(4, lambda cb: cb(4.))
+    assert not layers.ignore_sample(4., 0)
     assert layers.ignore_until == 0
     layers.ignore_until = 3
     layers.clear()
     assert layers.ignore_until == 0
 
 
-def test_ignore_jam_still_trips_sustained_overload(monitor: FilamentForce) -> None:
+@pytest.mark.parametrize("end", [1, 3])
+def test_ignore_jam_skips_overload_until_executed_boundary(monitor: FilamentForce, end: int) -> None:
     from filament_force.protection_controller import observe_hard_force
     from filament_force.signal_core import Sample
 
     monitor._layers = layers = LayerTimeline()
     layers.mark(1, lambda cb: cb(1.))
-    layers.ignore_until, layers.ignore_tool = 3, 0
+    layers.ignore_until, layers.ignore_tool = end, 0
+    layers.mark(end + 1, lambda cb: cb(1.48))
     monitor._force_ref_locked = monitor._seen_forward_e = True
     monitor._force_ref = 0.
     monitor._spike.active = False
@@ -948,5 +951,13 @@ def test_ignore_jam_still_trips_sustained_overload(monitor: FilamentForce) -> No
     for i in range(8):
         observe_hard_force(monitor, Sample(1. + i * .04, 4200.))
     callback.assert_not_called()
-    observe_hard_force(monitor, Sample(1.32, 4200.))
+    for t in (1.32, 1.36, 1.40, 1.44):
+        observe_hard_force(monitor, Sample(t, 4200.))
+    assert monitor._jam_above_since is None
+    assert layers.ignore_until == end
+    for t in (1.48, 1.52, 1.56, 1.60):
+        observe_hard_force(monitor, Sample(t, 4200.))
+    assert layers.ignore_until == 0
+    callback.assert_not_called()
+    observe_hard_force(monitor, Sample(1.64, 4200.))
     callback.assert_called_once()

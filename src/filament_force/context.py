@@ -20,6 +20,15 @@ class LayerTimeline:
         return (layer is not None and 1 <= layer <= self.ignore_until
                 and tool == self.ignore_tool)
 
+    def ignore_sample(self, print_time: float, tool: int) -> bool:
+        if not self.ignore_until:
+            return False
+        layer = self.at(print_time)
+        if layer is None or layer > self.ignore_until:
+            self.ignore_until = 0
+            return False
+        return self.ignore_jam(layer, tool)
+
     def clear(self) -> None:
         self.ignore_until = 0
         self._job += 1
@@ -31,8 +40,8 @@ class LayerTimeline:
         current = layer if type(layer) is int and layer > 0 else None
         if self._marked and current == self._previous:
             return
-        # Fail closed even if lookahead has already queued the next layer.
-        if current is None or current > self.ignore_until or (
+        # A queued move can be several seconds ahead of the force stream.
+        if current is None or (
                 self._previous is not None and current < self._previous):
             self.ignore_until = 0
         self._marked = True

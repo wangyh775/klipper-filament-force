@@ -543,7 +543,7 @@ class FilamentForce:
         )
         self.gcode.register_command(
             "FILAMENT_FORCE_IGNORE_JAM", self.cmd_FILAMENT_FORCE_IGNORE_JAM,
-            desc="Supervised early jam relief through UNTIL_LAYER=1..3 (0 cancels)",
+            desc="Disable absolute and statistical jam detection through UNTIL_LAYER=1..3 (0 cancels)",
         )
         self.gcode.register_command(
             "FILAMENT_FORCE_RESUME",
@@ -960,7 +960,10 @@ class FilamentForce:
             tool=self.active_tool if self.active_tool >= 0 else -1,
             eventtime=eventtime, extrusion_speed=completed.e_speed,
             short_bead=short_bead, layer=layer,
-            ignore_jam=layers is not None and layers.ignore_jam(layer, self.active_tool),
+            # Learning still requires a single known layer for the whole window.
+            # For jam detection use the executed layer at the end of the window.
+            ignore_jam=(layers is not None and print_time is not None
+                        and layers.ignore_jam(layers.at(print_time), self.active_tool)),
             learning_allowed=(verifying is None and (layers is None or (
                 layer is not None and layer >= self.learn_from_layer))),
         )
@@ -1128,8 +1131,8 @@ class FilamentForce:
         self._layers.ignore_tool = self.active_tool
         self._layers.ignore_until = end
         gcmd.respond_info(
-            f"filament_force: through layer {end}, statistical jam and learning off; "
-            "sustained overload still pauses. Check flow, then RESUME.")
+            f"filament_force: through layer {end}, absolute and statistical jam detection OFF. "
+            "Learning settings unchanged. Monitor extrusion, then RESUME.")
 
     def _begin_spike_check(
         self,

@@ -193,7 +193,7 @@ class StatisticalForceStrategy:
             self.reset()
             return WindowDecision()
         trip = observe_restored(
-            self._book, {} if context.ignore_jam else self._pending, context.tool,
+            self._book, self._pending, context.tool,
             level, context.extrusion_speed, self._edges,
             short_bead=context.short_bead, high_sigma=c.high_sigma,
             min_delta_g=c.min_delta_g, confirm_windows=c.confirm_windows,
@@ -201,8 +201,7 @@ class StatisticalForceStrategy:
             runout_max_level_g=c.runout_max_level_g, trip_high=c.trip_high and not context.ignore_jam,
             trip_low=c.trip_low,
             eventtime=context.eventtime, max_gap_s=c.max_gap_s,
-            allow_learn=(self._learning and c.model_learning and context.learning_allowed
-                         and not context.ignore_jam))
+            allow_learn=self._learning and c.model_learning and context.learning_allowed)
         if context.short_bead or not isfinite(level) or not isfinite(context.extrusion_speed):
             if self._snapshot is not None:
                 self.reset()

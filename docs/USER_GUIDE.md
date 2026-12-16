@@ -180,8 +180,10 @@ Cold-extrusion force calibration applies substantial load. It is optional and re
 After an owned jam pause with a known layer, verify normal flow and enter these commands separately. The first command does not move the printer.
 
 ```gcode
-FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=3
+FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=1
 RESUME
 ```
 
-UNTIL_LAYER accepts 1 through 3 inclusive for the current tool and job. Statistical jam trips, training and restored model validation pause. Sensor and runout checks remain active. The absolute limit stays unchanged. Its dwell increases by one interval capped at an extra 0.15 s (default 0.15 to 0.30 s). Sustained overload still pauses. Stay with the printer. The override expires when a layer beyond the limit is queued, layer tracking is lost or regresses, or the job ends. Use UNTIL_LAYER=0 to cancel early. FILAMENT_FORCE_QUERY reports ignore_jam_until_layer.
+Use only under supervision after checking extrusion. This example skips layer 1 only and restores configured detection on layer 2. UNTIL_LAYER accepts 1 through 3 inclusive. With 3, detection resumes on layer 4. For this job and tool, both absolute and statistical jam detection are disabled, even during sustained overload. Sensor protection and runout settings are unchanged.
+
+Learning and model validation retain their normal rules. With model_learning=True and learn_from_layer=2, eligible windows can train the model from layer 2 even during an exemption. Ensure the slicer keeps reporting layers. If the reported layer stalls, cancel with FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=0. Missing or regressing layer marks and job reset clear the exemption. FILAMENT_FORCE_QUERY reports ignore_jam_until_layer.

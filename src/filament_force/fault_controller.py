@@ -236,8 +236,8 @@ def _run_jam_action(self: FilamentForce, tool: int, target: float, force_g: floa
         hint = ""
         if self._incident_layer in (1, 2, 3):
             hint = (" If extrusion is normal and supervised, "
-                    "FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=3 then RESUME. "
-                    "Sustained overload still pauses.")
+                    f"FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER={self._incident_layer} then RESUME. "
+                    "Disables ALL jam trips through that layer.")
         self.gcode.respond_info(
             "filament_force: Jam pause confirmed. Check FILAMENT_FORCE_QUERY. "
             "Wait for any automatic recovery to finish. If still paused, clear the fault and "
