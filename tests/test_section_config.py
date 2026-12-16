@@ -145,43 +145,28 @@ def test_resume_policy_cannot_allow_resume_in_z_correction_layers(base):
         load_config(cast("ConfigWrapper", Config(base)))
 
 
-@pytest.mark.parametrize("suffix", ["", "_advanced"])
-def test_supervised_profiles(base, suffix):
-    example = configparser.ConfigParser(interpolation=None)
-    example.read(Path(__file__).resolve().parents[1] / f"filament_force{suffix}.cfg",
-                 encoding="utf-8")
-    sections = {name: dict(example[name]) for name in example.sections()}
-    options = sections["filament_force"]
-    advanced = bool(suffix)
-    assert example.getboolean("filament_force", "model_persistence") == advanced
-    options.update(base["filament_force"])
-    monitor = load_config(cast("ConfigWrapper", Config(sections)))
-    assert monitor.model_learning == monitor.runout_detection == monitor.sigma_jam == advanced
-    assert monitor.learn_from_layer == 2
-    assert monitor.history_n == 32 and monitor.min_learn_windows == 12
-    assert not monitor.first_layer.enabled
-    assert monitor.diagnostic_enabled == advanced
-    assert not monitor.diagnostic_auto and not monitor.auto_resume_enabled
-
-
-def test_example_loads_all_stages_and_keeps_actions_separate(base):
-    example = configparser.ConfigParser(interpolation=None)
-    example.read(Path(__file__).resolve().parents[1] / "filament_force_full.cfg", encoding="utf-8")
-    assert example.has_section("filament_force_z_adjust")
-    assert "enabled" not in example["filament_force_diagnostic"]
-    assert example.getboolean("filament_force_diagnostic", "auto")
-    assert example.getboolean("filament_force_diagnostic", "auto_resume_enabled")
-    assert example.getfloat("filament_force_diagnostic", "extrusion_distance") > 0
-    assert example.get("filament_force_gcode", "resume_gcode").strip()
-    sections = {name: dict(example[name]) for name in example.sections()}
+@pytest.mark.parametrize("z_enabled", [False, True])
+@pytest.mark.parametrize("diagnostic", [False, True])
+def test_modular_configs(base, z_enabled, diagnostic):
+    sections = {}
+    for name, enabled in (("filament_force", True), ("filament_force_z_adjust", z_enabled),
+                          ("filament_force_diagnostic", diagnostic)):
+        if not enabled:
+            continue
+        example = configparser.ConfigParser(interpolation=None)
+        example.read(Path(__file__).resolve().parents[1] / f"{name}.cfg", encoding="utf-8")
+        assert example.sections() == [name]
+        sections[name] = dict(example[name])
+    assert sections["filament_force"]["model_persistence"] == "False"
     sections["filament_force"].update(base["filament_force"])
     config = Config(sections)
     monitor = load_config(cast("ConfigWrapper", config))
-    assert monitor.model_learning and monitor.sigma_jam and monitor.runout_detection
-    assert monitor.first_layer.enabled
-    assert monitor.diagnostic_enabled and monitor.diagnostic_auto
-    assert monitor.auto_resume_enabled
+    assert not (monitor.model_learning or monitor.sigma_jam or monitor.runout_detection)
+    assert monitor.learn_from_layer == 2
+    assert monitor.history_n == 32 and monitor.min_learn_windows == 12
+    assert monitor.first_layer.enabled == z_enabled
+    assert monitor.diagnostic_enabled == diagnostic
+    assert not monitor.diagnostic_auto and not monitor.auto_resume_enabled
     for name, options in sections.items():
-        if name.startswith("filament_force"):
-            assert options.keys() <= config.accessed[name].keys()
+        assert options.keys() <= config.accessed[name].keys()
     json.dumps(config.accessed, allow_nan=False)

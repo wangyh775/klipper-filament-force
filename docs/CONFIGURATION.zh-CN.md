@@ -12,7 +12,7 @@
 - [命令参考](#命令参考)
 - [旧配置归档](../CHANGELOG.md#旧配置迁移)
 
-**只做基础监控时，使用 `[filament_force]`。** 加入 Z 补偿段或浮空诊断段即启用对应功能。下文的 INI 展示实际写法。源码默认与示例值有差异时，参数说明会明确标出。仓库的[全功能示例](../filament_force_full.cfg)同时开启在线补偿、自动诊断和自动恢复，加载前按实机验证。
+先加载[主配置](../filament_force.cfg)，再按需单独加载 [Z 补偿](../filament_force_z_adjust.cfg)和[浮空诊断](../filament_force_diagnostic.cfg)。诊断文件默认关闭自动诊断和自动恢复。
 
 力值单位 `gf` 表示标定后的克力。E 距离与 E 速度指耗材的进给距离和速度。
 
@@ -278,7 +278,7 @@ diagnostic_shutdown_on_limit: False
 
 ### 浮空诊断
 
-- `extrusion_distance` 必填。单条原生 G1 的进给距离，单位 mm，范围为 `0 < 值 ≤ 100`。按机台和出料路径验证整段运动。普通 PAUSE 无法可靠取消已排队的 G1。启动时和诊断前都会检查距离是否达到 `detection_length × max(confirm_windows, healthy_windows)`。默认需要三个 7 mm 窗口，至少 21 mm 有效进给。全功能示例的 24 mm 是填写示例，须考虑实际可用窗口和余量。
+- `extrusion_distance` 必填。单条原生 G1 的进给距离，单位 mm，范围为 `0 < 值 ≤ 100`。按机台和出料路径验证整段运动。普通 PAUSE 无法可靠取消已排队的 G1。启动时和诊断前都会检查距离是否达到 `detection_length × max(confirm_windows, healthy_windows)`。默认需要三个 7 mm 窗口，至少 21 mm 有效进给。诊断文件的 24 mm 是填写示例，须考虑实际可用窗口和余量。
 - `auto` 明确确认浮空间隙后自动发起诊断。设为 `False` 时由操作者发起。默认 `False`。
 - `match_speed` 尝试使用故障发生时的进给速度，以 speed 为上限。默认 `False`。
 - `speed` 诊断的 E 轴进给速度，单位 mm/s，范围为 [0.5, 6]。默认 `3.0`。
@@ -381,7 +381,7 @@ gcode:
 
 ### 换刀与停靠辅助宏
 
-这两个宏来自全功能示例，用于把机台自己的换刀或停靠动作包在抑制区间内。
+这两个宏是主文件中的注释模板，用于把机台自己的换刀或停靠动作包在抑制区间内。
 
 ```ini
 # 换刀或停靠前暂时抑制检测

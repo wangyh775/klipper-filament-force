@@ -11,7 +11,7 @@ Find a complete INI block for each stage, followed by option definitions. The sa
 - [G-code macros](#g-code-macros)
 - [Command reference](#command-reference)
 
-The [full-feature example](../filament_force_full.cfg) enables both optional sections, automatic diagnosis and resume. Values labeled as measured are machine-specific. Force uses calibrated gram-force equivalents (gf), and E distance and speed describe filament feed.
+Include the [base configuration](../filament_force.cfg) first. Add [Z adjustment](../filament_force_z_adjust.cfg) and [free-air diagnosis](../filament_force_diagnostic.cfg) independently. Automatic diagnosis and resume are off in the diagnostic file. Values labeled as measured are machine-specific. Force uses calibrated gram-force equivalents (gf), and E distance and speed describe filament feed.
 
 ## [filament_force]
 

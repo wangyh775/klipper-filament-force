@@ -54,7 +54,9 @@
 │   │   ├── protection_controller.py
 │   │   └── ...                   # 策略、状态、持久化及辅助模块
 │   └── filament_force_events.py  # 可选 Moonraker 事件组件
-├── filament_force.cfg            # Klipper 示例配置与动作钩子
+├── filament_force.cfg
+├── filament_force_z_adjust.cfg
+├── filament_force_diagnostic.cfg
 ├── install.py                    # 安装器
 ├── install.sh                    # Shell 安装入口
 ├── docs/
@@ -110,11 +112,13 @@ cd klipper-filament-force
 ./install.sh ~/klipper
 ```
 
-如果源码在 `~/kalico`，把最后一行的路径换成它。安装器默认把示例复制到 `~/printer_data/config/filament_force.cfg`，保留已有文件。配置目录不同可传 `--config-dir`。
+如果源码在 `~/kalico`，请传入实际路径。安装器会将三个 CFG 覆盖复制到 `~/printer_data/config`，可用 `--config-dir` 更改路径。内容不同的旧文件先备份到该目录下的 `.filament-force-backup-*/`，扩展名为 `.bak`。重启前请从备份合并传感器、去皮参考值、模型开关和其他实机参数。
 
 ### 2. 加载基础配置
 
-安装器复制基础监测配置。下方列出关键字段，保留文件中的其余参数。已有机器配置按实际情况合并，确保主段只定义一次。`sensor` 应与已标定的称重对象一致。
+主文件必选，默认关闭学习、统计判堵、断料和模型持久化。按需取消下面的注释以启用在线 Z 补偿、浮空诊断或两者。诊断默认手动执行，自动恢复关闭。安装器不改 `printer.cfg`。请移除旧整套配置的引用，避免通配符意外启用可选段。
+
+下方列出关键字段，保留文件中的其余参数。已有机器配置按实际情况合并，确保主段只定义一次。`sensor` 应与已标定的称重对象一致。
 
 ```ini
 # filament_force.cfg
@@ -133,6 +137,8 @@ model_persistence: False
 
 ```ini
 [include filament_force.cfg]
+# [include filament_force_z_adjust.cfg]
+# [include filament_force_diagnostic.cfg]
 ```
 
 空闲时重启 Klipper，打开控制台执行 `FILAMENT_FORCE_QUERY`，检查传感器就绪。待机时 `armed=no` 是正常状态。
