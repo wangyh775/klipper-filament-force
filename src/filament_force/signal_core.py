@@ -201,6 +201,7 @@ class EWindowAccumulator:
     last_e_time: float | None = None
     samples: Deque[Sample] = field(default_factory=deque)
     active: bool = False
+    window_id: int = 0
     first_sample_time: float | None = None
     last_sample_time: float | None = None
     max_sample_gap_s: float = 0.0
@@ -238,6 +239,7 @@ class EWindowAccumulator:
 
     def start(self, force_ref: float = 0.0) -> None:
         self.reset()
+        self.window_id += 1
         self.force_ref = force_ref
         self.active = True
 

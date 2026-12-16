@@ -25,6 +25,7 @@ CONFIG_FILES = (
     "filament_force.cfg",
     "filament_force_z_adjust.cfg",
     "filament_force_diagnostic.cfg",
+    "filament_force_recording.cfg",
 )
 PRINTER_CONFIG_DIR = Path.home() / "printer_data" / "config"
 
@@ -215,7 +216,7 @@ def main() -> None:
     parser.add_argument("--moonraker-dir", type=Path, default=None,
                         help="Optionally install the event component into this Moonraker checkout")
     parser.add_argument("--config-dir", type=Path, default=PRINTER_CONFIG_DIR,
-                        help="Overwrite three CFGs here with backups (default: ~/printer_data/config)")
+                        help="Overwrite four CFGs here with backups (default: ~/printer_data/config)")
     args = parser.parse_args()
 
     repo_dir = Path(__file__).resolve().parent

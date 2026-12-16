@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, cast
 from . import signal_core as force_signal, force_model, detection_policy
 from .signal_core import is_short_bead, oh_shit_from_jam_peak
 from .calibration import SpikeCheck as SpikeCheck, OhShitCal as OhShitCal, allow_cold_extrude as allow_cold_extrude
+from .recording import Recorder
 from .context import LayerTimeline, OperatingContext
 from .online_z import PendingCorrection, QueuedTrip, TripObservation, queue_trip
 from .z_strategy import Z_STRATEGIES
@@ -497,6 +498,8 @@ class FilamentForce:
             "idle_timeout:idle", self._handle_not_printing
         )
 
+        self._recorder = (Recorder(self, config.getsection("filament_force_recording"))
+                          if config.has_section("filament_force_recording") else None)
         self._register_jam_action(config)
         self.gcode.register_command(
             "FILAMENT_FORCE_PREFLIGHT", self.cmd_FILAMENT_FORCE_PREFLIGHT,
@@ -755,6 +758,17 @@ class FilamentForce:
         estimated = clock(now) if clock is not None else None
         fresh = [sample for sample in samples if self._sample_health.note(
             sample.timestamp, now, estimated=estimated, max_age_s=self.sample_max_age_s)]
+        recorder = getattr(self, "_recorder", None)
+        if recorder is None or not recorder.active:
+            return self._dispatch_force(samples, fresh, now, None)
+        used: set[float] = set()
+        try:
+            return self._dispatch_force(samples, fresh, now, used)
+        finally:
+            recorder.capture(msg, now, fresh, used)
+
+    def _dispatch_force(self, samples: list[force_signal.Sample], fresh: list[force_signal.Sample],
+                        now: float, used: set[float] | None) -> bool:
         tare = getattr(self, "_tare_capture", None)
         if tare is not None:
             for sample in fresh:
@@ -840,6 +854,8 @@ class FilamentForce:
                 and self._e_idle_since is None
             ):
                 self._window.add_force(sample)
+                if used is not None and self._window.active:
+                    used.add(sample.timestamp)
             protection_controller.observe_hard_force(self, sample)
         return True
 
@@ -1000,7 +1016,26 @@ class FilamentForce:
                 name=getattr(self, "statistical_strategy", "statistical_force"))
             strategies[tool_key] = strategy
         strategy.config = config
+        recorder = getattr(self, "_recorder", None)
+        capture = recorder.session if recorder and recorder.active else None
+        before = ((hist.model.updates, book.runout.model.updates, hist.mean_stdev())
+                  if capture else None)
         decision = strategy.observe_window(raw_g, context)
+        if capture and before:
+            bin_ok = hist.model.updates != before[0]
+            runout_ok = book.runout.model.updates != before[1]
+            reason = ("accepted" if bin_ok or runout_ok else
+                      "disabled" if not self.model_learning else
+                      "short_bead" if short_bead else
+                      "verification" if verifying is not None else
+                      "layer_gate" if not context.learning_allowed else
+                      "validation" if validating else "history_gate")
+            capture.put("learning", (
+                self._window.window_id, eventtime, print_time, layer, self.active_tool,
+                bin_i, completed.e_speed, raw_g, before[2].mean, before[2].stdev,
+                int(bin_ok), int(runout_ok), reason,
+                decision.trip.value if decision.trip else "", int(context.ignore_jam),
+                hist.last_z_score))
         trip = decision.trip
         if verifying is not None and not short_bead:
             # Without a learned bin, the mandatory absolute rule still has
@@ -1437,6 +1472,7 @@ class FilamentForce:
             high_bound = band.high_bound
             last_z = hist.last_z_score
         return {
+            "recording": self._recorder.status() if self._recorder else None,
             "protection_fault": self._protection_fault,
             "ignore_jam_until_layer": self._layers.ignore_until,
             "reported_layer": self._layers.queued_layer,

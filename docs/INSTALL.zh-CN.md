@@ -19,7 +19,7 @@ cd klipper-filament-force
 ./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-如果源码在 `~/kalico`，请传入实际路径。安装器会将三个 CFG 覆盖复制到 `~/printer_data/config`，可用 `--config-dir` 更改路径。内容不同的旧文件先备份到该目录下的 `.filament-force-backup-*/`，扩展名为 `.bak`。重启前请从备份合并传感器、去皮参考值、模型开关和其他实机参数。
+如果源码在 `~/kalico`，请传入实际路径。安装器会将四个 CFG 覆盖复制到 `~/printer_data/config`，可用 `--config-dir` 更改路径。内容不同的旧文件先备份到该目录下的 `.filament-force-backup-*/`，扩展名为 `.bak`。重启前请从备份合并传感器、去皮参考值、模型开关和其他实机参数。
 
 主文件必选，默认关闭学习、统计判堵、断料和模型持久化。按需取消下面的注释以启用在线 Z 补偿、浮空诊断或两者。诊断默认手动执行，自动恢复关闭。安装器不改 `printer.cfg`。请移除旧整套配置的引用，避免通配符意外启用可选段。
 
@@ -27,7 +27,10 @@ cd klipper-filament-force
 [include filament_force.cfg]
 # [include filament_force_z_adjust.cfg]
 # [include filament_force_diagnostic.cfg]
+# [include filament_force_recording.cfg]
 ```
+
+实验记录另需在第四个文件中设置 `enabled: True`。参见[原始数据与完整性检查](RECORDING.md)。
 
 ## 检查插件是否已加载
 
