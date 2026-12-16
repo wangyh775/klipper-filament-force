@@ -142,3 +142,35 @@ def test_future_moves_outside_first_n_layers_use_pause_path():
                observation=TripObservation(clock.now, 2, 2.))
     host.gcode.run_script_from_command.assert_not_called()
     host._handle_trip.assert_called_once()
+
+
+def test_early_jam_preserves_learning_validation_and_runout():
+    book = ToolForceBook(1, 16, 3)
+    pending = {}
+    strategy = make_statistical(make_speed_bin_source(book, (), pending, -1),
+                                StatisticalConfig(confirm_windows=1), allow_learning=True)
+    normal = OperatingContext(-1, 1., .8, False, layer=1)
+    for _ in range(3):
+        strategy.observe_window(300., normal)
+    pending[(-1, 0)] = 0
+    early = OperatingContext(-1, 2., .8, False, layer=2, ignore_jam=True)
+    for _ in range(3):
+        assert strategy.observe_window(300., early).trip is None
+    assert not pending
+    assert strategy.observe_window(300., early).trip is None
+    assert strategy.observe_window(600., early).trip is None
+    assert strategy.observe_window(20., early).trip is not None
+    assert list(book.bins[0].windows) == list(book.runout.windows) == [300.] * 4
+    assert strategy.observe_window(600., OperatingContext(-1, 3., .8, False, layer=4)).trip is not None
+
+
+@pytest.mark.parametrize("learning,allowed", [(False, True), (True, False), (True, True)])
+def test_jam_exemption_respects_learning_gates(learning, allowed):
+    book = ToolForceBook(1, 16, 3)
+    strategy = make_statistical(make_speed_bin_source(book, (), {}, -1),
+                                StatisticalConfig(model_learning=learning), allow_learning=True)
+    context = OperatingContext(-1, 1., .8, False, layer=1, learning_allowed=allowed,
+                               ignore_jam=True)
+    strategy.observe_window(300., context)
+    assert bool(book.bins[0].windows) == (learning and allowed)
+    assert bool(book.runout.windows) == (learning and allowed)

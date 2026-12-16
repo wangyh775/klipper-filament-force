@@ -170,6 +170,10 @@ def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
         and self._seen_forward_e
         and not self.actions.pending_recheck
     )
+    layers = getattr(self, "_layers", None)
+    if layers is not None and layers.ignore_sample(sample.timestamp, self.active_tool):
+        self._jam_above_since = None
+        return
     raw = abs(sample.force - self._force_ref)
     config = AbsoluteForceConfig(self.oh_shit_force, self.jam_dwell_s,
                                  self.window_max_sample_gap_s)
