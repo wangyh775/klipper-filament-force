@@ -19,12 +19,14 @@ cd klipper-filament-force
 ./install.sh ~/klipper --config-dir ~/printer_2_data/config
 ```
 
-Pass the actual Klippy checkout, such as `~/kalico`, if it differs. The installer links the extra, removes the legacy shim and stale bytecode, and automatically copies `filament_force.cfg` to `~/printer_data/config` or the directory selected by `--config-dir`. This works without a TTY. An existing destination is preserved.
+Pass `~/kalico` for a Kalico checkout. Each install overwrites three CFG files in `~/printer_data/config` or the path selected with `--config-dir`. Changed originals are backed up as `.bak` files under `.filament-force-backup-*/` in that directory. Restore sensor settings, tare reference, model switches and other machine values before restarting.
 
-The installer copies basic `filament_force.cfg` with absolute and sensor protection. Learning, statistical jam detection, runout trips and persistence are off. Choose just one profile. `filament_force_advanced.cfg` adds learning, statistical jam and runout detection, persistence and manual diagnosis. `filament_force_full.cfg` also enables online Z correction, automatic diagnosis and resume. Preserve calibration when switching. Review the qualification instructions in [configuration](CONFIGURATION.md) and set machine-specific values before including it. For base monitoring, omit the Z and diagnostic sections. When the configuration is ready, add the following to the active `printer.cfg` and restart while idle.
+The required base file disables learning, statistical jam detection, runout and persistence by default. Uncomment either or both optional includes for online Z adjustment and manual free-air diagnosis. Automatic resume is off. The installer leaves `printer.cfg` untouched. Remove old profile includes and avoid wildcards that enable optional sections.
 
 ```ini
 [include filament_force.cfg]
+# [include filament_force_z_adjust.cfg]
+# [include filament_force_diagnostic.cfg]
 ```
 
 ## Verify that the extra loaded
