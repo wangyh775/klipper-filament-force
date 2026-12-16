@@ -156,7 +156,7 @@ model_persistence: False
 FILAMENT_FORCE_CAL_OH_SHIT APPLY=0
 ```
 
-该命令会关闭热端加热、等待温度下降并临时允许冷挤出，即使 `APPLY=0` 也会真实移动挤出机。默认 `MAX_TEMP=50`、`EXTRUDE=8` mm、`SPEED=2` mm/s、`MARGIN=0.5`。建议阈值 = 实测峰值 × MARGIN，可低于、等于或高于旧阈值。确认建议值高于正常挤出力且低于允许的安全载荷后，将该正值写入 `filament_force.cfg` 的 `oh_shit_force`，保存并重启。
+该命令会关闭热端加热、等待温度下降并临时允许冷挤出，即使 `APPLY=0` 也会真实移动挤出机。默认 `MAX_TEMP=50`、`EXTRUDE=8` mm、`SPEED=2` mm/s、`MARGIN=0.5`。建议阈值 = 实测峰值 × MARGIN。现有标定算法仅在实测峰值及建议值均高于当前阈值时接受建议；否则报告实测峰值并保持原阈值不变。若实机适合更低的阈值，可根据报告的峰值与 MARGIN 计算，并在确认高于正常挤出力、低于允许的安全载荷后手动配置。将确认的正值写入 `filament_force.cfg` 的 `oh_shit_force`，保存并重启；若此前已通过 `SAVE_CONFIG` 将该参数保存到 `printer.cfg`，请修改实际生效的设置，避免重复定义。
 
 若选择 `APPLY=1`（默认），命令会直接应用测得的有效建议并登记配置变更，可用 `SAVE_CONFIG` 保存；此时不要在 include 文件中重复定义该参数。已有经过验证的阈值不必重复冷挤出。重启后运行 `FILAMENT_FORCE_QUERY` 核对实际生效的 `oh_shit_force`。参数详见[配置参考](docs/CONFIGURATION.zh-CN.md#主动检查测试和标定)。
 

@@ -1339,8 +1339,8 @@ class FilamentForce:
         )
         if suggested is None:
             self._cal.outcome = (
-                f"filament_force: invalid calibration peak {peak:.1f}g "
-                "or non-positive/non-finite proposal. Threshold not changed."
+                f"filament_force: peak {peak:.0f}g did not beat the current "
+                f"{self.oh_shit_force:.0f}g threshold. Not changed."
             )
             return
         if not apply:

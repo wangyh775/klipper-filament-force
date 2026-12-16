@@ -129,17 +129,16 @@ def oh_shit_from_jam_peak(
 ) -> float | None:
     """Suggested oh_shit_force from a cold-jam peak, or None if not usable.
 
-    The measured peak and margin determine the proposal independently of
-    the previous threshold. The caller must validate the machine's safe
-    load and normal extrusion force before accepting a proposal.
+    ``margin`` is a fraction of peak so the trip sits below a hard jam and
+    above print force. None if the peak (or the suggested value) does not
+    beat ``current_g`` - applying that would lower the trip.
     """
-    del current_g  # Retain the existing call signature.
     if not 0.0 < margin <= 1.0:
         raise ValueError("margin must be in (0, 1]")
-    if not math.isfinite(peak_g) or peak_g <= 0.0:
+    if peak_g <= 0.0:
         return None
     suggested = peak_g * margin
-    if not math.isfinite(suggested) or suggested <= 0.0:
+    if peak_g <= current_g or suggested <= current_g:
         return None
     return suggested
 

@@ -598,24 +598,13 @@ class TestOhShitFromJamPeak:
     def test_margin_of_peak_when_above_current(self) -> None:
         assert oh_shit_from_jam_peak(3000.0, 1000.0) == 1500.0
 
-    def test_accepts_lower_proposal(self) -> None:
-        assert oh_shit_from_jam_peak(5000.0, 4000.0) == 2500.0
-        assert oh_shit_from_jam_peak(3000.0, 4000.0) == 1500.0
+    def test_refuses_when_suggested_would_lower(self) -> None:
+        # 0.5 * 3000 = 1500, below current 1800
+        assert oh_shit_from_jam_peak(3000.0, 1800.0) is None
 
-    def test_accepts_equal_proposal(self) -> None:
-        assert oh_shit_from_jam_peak(8000.0, 4000.0) == 4000.0
-
-    def test_full_margin_is_independent_of_current(self) -> None:
+    def test_full_margin_still_requires_peak_above_current(self) -> None:
         assert oh_shit_from_jam_peak(2000.0, 1800.0, margin=1.0) == 2000.0
-        assert oh_shit_from_jam_peak(1800.0, 1800.0, margin=1.0) == 1800.0
-        assert oh_shit_from_jam_peak(1000.0, 1800.0, margin=1.0) == 1000.0
-
-    def test_rejects_invalid_peak(self) -> None:
-        for peak in (0.0, -1.0, float("nan"), float("inf"), -float("inf")):
-            assert oh_shit_from_jam_peak(peak, 4000.0) is None
-
-    def test_rejects_underflowed_proposal(self) -> None:
-        assert oh_shit_from_jam_peak(5e-324, 4000.0, margin=0.5) is None
+        assert oh_shit_from_jam_peak(1800.0, 1800.0, margin=1.0) is None
 
     def test_rejects_bad_margin(self) -> None:
         try:

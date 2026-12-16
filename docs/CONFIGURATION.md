@@ -444,7 +444,7 @@ These commands drive the extruder, and the runout test heats it. Use qualified c
 | `FILAMENT_FORCE_TEST_RUNOUT RETRACT=<mm> TEMP=<°C> [SPEED=4.0] [RETRACT_SPEED=30.0]` | Supervised heated runout test with a valid hot tare and active monitoring. Speeds are in mm/s. At idle the result is reported to the console. |
 | `FILAMENT_FORCE_CAL_OH_SHIT [MAX_TEMP=50] [EXTRUDE=8] [SPEED=2] [MARGIN=0.5] [APPLY=1]` | Cold-extrusion force calibration. Temperature is °C, distance mm and speed mm/s. `0 < MARGIN ≤ 1`. `APPLY=0` still moves the extruder and only reports the proposal. |
 
-For cold calibration, the proposal is peak force times `MARGIN`. A finite positive proposal may be below, equal to or above the existing threshold; verify normal extrusion force and safe machine load before applying it. Use `SAVE_CONFIG` to persist an applied threshold. See the [user guide](USER_GUIDE.md#advanced-calibration-and-false-alarms) for when this optional operation is appropriate.
+For cold calibration, the proposal is peak force times `MARGIN`. Both values must exceed the existing threshold to be accepted. Use `SAVE_CONFIG` to persist an applied threshold. See the [user guide](USER_GUIDE.md#advanced-calibration-and-false-alarms) for when this optional operation is appropriate.
 
 ### Related Klipper commands
 
