@@ -78,7 +78,8 @@ def host(monkeypatch: pytest.MonkeyPatch) -> FilamentForce:
     monitor.actions.print_stats_state.side_effect = lambda: stats.state
     monitor._diag_generation = 0
     monitor.enabled = True
-    monitor._armed = True
+    monitor._armed = False
+    monitor._preflight_active = False
     monitor._e_idle_since = 9.
     monitor._unretract_remaining = 0.
     monitor._resume_capture = None
@@ -120,6 +121,8 @@ def test_stable_residual_load_cannot_be_used_as_tare(host: FilamentForce) -> Non
         host.cmd_FILAMENT_FORCE_TARE(command())
     assert not host._force_ref_locked
     assert host._tare_capture is None
+    assert not host._force_client({})
+    assert not host._client_attached
 
 
 def test_idle_force_stream_cannot_silently_lock_tare(host: FilamentForce) -> None:
@@ -208,3 +211,46 @@ def test_stale_after_tare_blocks_first_extrusion(host: FilamentForce) -> None:
     with pytest.raises(RuntimeError, match="fresh force"):
         guard.move([0., 0., 1., 1.], 1.)
     guard.downstream.move.assert_not_called()
+
+
+def test_probe_isolation_and_tare_lifecycle(host: FilamentForce) -> None:
+    # Exercise the real arm path instead of the fixture spy.
+    delattr(host, "_arm")
+    host._poll_timer = Mock()
+    reactor = cast(Mock, host.reactor)
+    sensor = cast(Mock, host._load_cell)
+    host._handle_printing(0.)
+    sensor.add_client.assert_not_called()
+
+    def batch(now: float) -> None:
+        reactor.monotonic.return_value = now
+        assert host._force_client({"data": [[now, -2000.]]})
+
+    reactor.pause.side_effect = batch
+    reactor.monotonic.return_value = 1.
+    host.cmd_FILAMENT_FORCE_PREFLIGHT(command())
+    assert not host._force_client({})
+    assert not host._client_attached
+    host._handle_printing(1.)
+    assert not host._armed
+    reactor.update_timer.assert_not_called()
+
+    reactor.monotonic.return_value = 10.
+    reactor.pause.side_effect = lambda _: samples(host, -2000.)
+    host.cmd_FILAMENT_FORCE_TARE(command())
+    assert host._armed and host._client_attached
+    assert sensor.add_client.call_count == 2
+    reactor.update_timer.assert_called_with(host._poll_timer, reactor.NOW)
+    host._disarm()
+    host._handle_printing(2.)
+    assert host._armed and sensor.add_client.call_count == 2
+    host._unlock_baseline()
+    assert not host._armed and not host._force_client({})
+    reactor.update_timer.assert_called_with(host._poll_timer, reactor.NEVER)
+
+
+def test_check_only_does_not_start_monitor(host: FilamentForce) -> None:
+    cast(Mock, host.reactor).pause.side_effect = lambda _: samples(host, -2000.)
+    host.cmd_FILAMENT_FORCE_TARE(command(check=1))
+    cast(Mock, host._arm).assert_not_called()
+    assert not host._force_ref_locked and not host._force_client({})

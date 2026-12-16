@@ -54,6 +54,25 @@ def cmd_FILAMENT_FORCE_PREFLIGHT(self: FilamentForce, gcmd: GCodeCommand) -> Non
         raise gcmd.error("filament_force: preflight requires enabled, idle or pre-tare monitor")
     job = self._tare_job
     generation = self._diag_generation
+    self._preflight_active = True
+    try:
+        _wait_for_fresh_batch(self, gcmd, job, generation)
+    finally:
+        self._preflight_active = False
+    stats = self.printer.lookup_object("print_stats", None)
+    total = getattr(stats, "info_total_layer", None)
+    if job is not None and not total:
+        total = _sd_total(self.printer.lookup_object("virtual_sdcard", None))
+        if total:
+            self.gcode.run_script_from_command(f"SET_PRINT_STATS_INFO TOTAL_LAYER={total}")
+        else:
+            gcmd.respond_info("filament_force: no layer count in header; provide TOTAL_LAYER in slicer")
+    gcmd.respond_info(f"filament_force: fresh load cell data; total_layer={total or 'unknown'}")
+
+
+def _wait_for_fresh_batch(self: FilamentForce, gcmd: GCodeCommand,
+                          job: tuple[str, float] | None, generation: int) -> None:
+    assert self._load_cell is not None and self._estimated_print_time is not None
     if not self._client_attached:
         self._load_cell.add_client(self._force_client)
         self._client_attached = True
@@ -75,15 +94,6 @@ def cmd_FILAMENT_FORCE_PREFLIGHT(self: FilamentForce, gcmd: GCodeCommand) -> Non
                              "check the sensor stream before restarting the job")
         self.reactor.pause(min(deadline, now + 0.05))
         now = self.reactor.monotonic()
-    stats = self.printer.lookup_object("print_stats", None)
-    total = getattr(stats, "info_total_layer", None)
-    if job is not None and not total:
-        total = _sd_total(self.printer.lookup_object("virtual_sdcard", None))
-        if total:
-            self.gcode.run_script_from_command(f"SET_PRINT_STATS_INFO TOTAL_LAYER={total}")
-        else:
-            gcmd.respond_info("filament_force: no layer count in header; provide TOTAL_LAYER in slicer")
-    gcmd.respond_info(f"filament_force: fresh load cell data; total_layer={total or 'unknown'}")
 
 
 class PrintExtrusionGuard:

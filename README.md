@@ -182,6 +182,8 @@ tare_reference_g: -23.450
 
 ### 4. Capture a new tare in PRINT_START for every job
 
+Preflight subscribes temporarily and drops the callback on the next batch after it ends. Run `FILAMENT_FORCE_TARE CONFIRM=1` after homing, meshing and lifting the nozzle, before positive extrusion. Only a successful tare starts continuous monitoring and stale-stream protection. `CHECK=1` only measures. Pause/resume preserves the tare. Completion, cancellation and print errors stop monitoring automatically.
+
 Add `FILAMENT_FORCE_PREFLIGHT` before the first heater wait or move in `PRINT_START`. It requires new samples and aborts startup if none arrive. Keep the hot tare below. Kalico needs a total before current layer updates. Preflight reads the OrcaSlicer virtual SD header when available. For other formats, send `SET_PRINT_STATS_INFO TOTAL_LAYER=<actual count>` first.
 
 The reference checks for residual load. Each job captures a fresh zero and keeps it in memory after validation. Insert these lines in your existing macro once the hotend is stable, the last contact probe is complete and the nozzle has moved clear, before the first positive E move including any purge line.

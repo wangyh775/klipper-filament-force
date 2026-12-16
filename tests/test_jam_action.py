@@ -211,6 +211,14 @@ def test_watchdog_stops_print_when_stream_is_stale(
     monitor._watchdog_started = 0.0
     monitor._protection_queued = False
     monitor._force_ref_locked = False
+    monitor._armed = False
+    monitor._protection_watchdog(-30.)
+    monitor._protection_watchdog(0.)
+    cast(Mock, monitor.reactor).register_callback.assert_not_called()
+    assert monitor._watchdog_started is None
+    monitor._force_ref_locked = True
+    monitor._armed = True
+    monitor._watchdog_started = 0.
     monitor._diag = FreeAirDiagnostic()
     monitor._cal = OhShitCal()
     monitor._spike.active = False
