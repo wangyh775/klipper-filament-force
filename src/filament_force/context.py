@@ -13,8 +13,24 @@ class LayerTimeline:
         self._previous: int | None = None
         self._marked = False
         self._job = 0
+        self.ignore_until = 0
+        self.ignore_tool = -1
+
+    def ignore_jam(self, layer: int | None, tool: int) -> bool:
+        return (layer is not None and 1 <= layer <= self.ignore_until
+                and tool == self.ignore_tool)
+
+    def ignore_sample(self, print_time: float, tool: int) -> bool:
+        if not self.ignore_until:
+            return False
+        layer = self.at(print_time)
+        if layer is None or layer > self.ignore_until:
+            self.ignore_until = 0
+            return False
+        return self.ignore_jam(layer, tool)
 
     def clear(self) -> None:
+        self.ignore_until = 0
         self._job += 1
         self._previous = None
         self._marked = False
@@ -24,6 +40,10 @@ class LayerTimeline:
         current = layer if type(layer) is int and layer > 0 else None
         if self._marked and current == self._previous:
             return
+        # A queued move can be several seconds ahead of the force stream.
+        if current is None or (
+                self._previous is not None and current < self._previous):
+            self.ignore_until = 0
         self._marked = True
         self._previous = current
         job = self._job
@@ -65,3 +85,4 @@ class OperatingContext:
     corner_angle: float | None = None
     nozzle_temperature: float | None = None
     learning_allowed: bool = True
+    ignore_jam: bool = False

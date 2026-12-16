@@ -56,6 +56,8 @@ Enter the result, including its sign, as `tare_reference_g`. Save the CFG and re
 
 ### Capture tare for each print
 
+Add `FILAMENT_FORCE_PREFLIGHT` before the first heater wait or move in `PRINT_START`. It requires new samples and aborts startup if none arrive. Keep the hot tare below. Kalico needs a total before current layer updates. Preflight reads the OrcaSlicer virtual SD header when available. For other formats, send `SET_PRINT_STATS_INFO TOTAL_LAYER=<actual count>` first.
+
 Find the `PRINT_START` or equivalent start macro used by your slicer. Insert the two lines below after the final contact probe and a move to verified clearance, before the prime line or any other positive E move.
 
 ```gcode
@@ -174,3 +176,16 @@ Cold-extrusion force calibration applies substantial load. It is optional and re
 | `force outside the calibrated unloaded tare range` | Check for nozzle contact, residual filament pressure and mounting changes. Verify the mechanism is unloaded before measuring again to avoid zeroing a sustained load. |
 
 `tare_reference_tolerance_g` limits the difference between the sample mean and the reference. `baseline_max_span_g` limits the peak-to-peak variation within one window. A steady external load can pass the span check, so both checks matter.
+
+## Supervised recovery after an early false alarm
+
+After an owned jam pause with a known layer, verify normal flow and enter these commands separately. The first command does not move the printer.
+
+```gcode
+FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=1
+RESUME
+```
+
+Use only under supervision after checking extrusion. This example skips layer 1 only and restores configured detection on layer 2. UNTIL_LAYER accepts 1 through 3 inclusive. With 3, detection resumes on layer 4. For this job and tool, both absolute and statistical jam detection are disabled, even during sustained overload. Sensor protection and runout settings are unchanged.
+
+Learning and model validation retain their normal rules. With model_learning=True and learn_from_layer=2, eligible windows can train the model from layer 2 even during an exemption. Ensure the slicer keeps reporting layers. If the reported layer stalls, cancel with FILAMENT_FORCE_IGNORE_JAM UNTIL_LAYER=0. Missing or regressing layer marks and job reset clear the exemption. FILAMENT_FORCE_QUERY reports ignore_jam_until_layer.

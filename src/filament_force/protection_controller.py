@@ -34,6 +34,10 @@ def queue_protection(self: FilamentForce, eventtime: float, reason: str) -> bool
     """One queued stop per generation; keep escalation ownership with its callback."""
     if self._protection_queued:
         return False
+    # Capture why we stopped before trying to acquire a busy G-code mutex.
+    self._protection_fault = reason
+    logging.warning("filament_force: protection requested: %s (generation=%s)",
+                    reason, self._diag_generation)
     self._protection_queued = True
     self._protection_queued_at = eventtime
     self._protection_escalated = False
@@ -79,13 +83,14 @@ def _protection_watchdog(self: FilamentForce, eventtime: float) -> float:
     if reason and queue_protection(self, eventtime, reason):
         pass
     elif (self._protection_queued and self._protection_queued_at is not None
-          and eventtime - self._protection_queued_at >= self.sensor_timeout_s
+          and eventtime - self._protection_queued_at >= getattr(
+              self, "protection_pause_timeout_s", self.sensor_timeout_s)
           and not self._protection_escalated):
         # PAUSE may be waiting for the G-code mutex held by RESUME.
         # Escalate without acquiring that mutex if printing continues.
         self._protection_escalated = True
         cast(Any, self.printer).invoke_shutdown(
-            "filament_force: protection pause deadline exceeded")
+            f"filament_force: protection pause deadline exceeded ({self._protection_fault})")
     return next_time
 
 
@@ -165,6 +170,10 @@ def observe_hard_force(self: FilamentForce, sample: Sample) -> None:
         and self._seen_forward_e
         and not self.actions.pending_recheck
     )
+    layers = getattr(self, "_layers", None)
+    if layers is not None and layers.ignore_sample(sample.timestamp, self.active_tool):
+        self._jam_above_since = None
+        return
     raw = abs(sample.force - self._force_ref)
     config = AbsoluteForceConfig(self.oh_shit_force, self.jam_dwell_s,
                                  self.window_max_sample_gap_s)
